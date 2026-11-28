@@ -25,6 +25,8 @@ pub enum Error {
 ///
 /// It is a crucial part of cleanup of despawned entities.
 /// Without it the world cannot remove components.
+///
+/// It's guaranteed to exit.
 pub(super) struct ValidEntityComponent {
     owned_components: HashSet<TypeId>,
 }
@@ -167,6 +169,8 @@ impl World {
     where
         S: System<M>,
     {
+        S::borrow_check();
+
         let ptr = WorldPtr::new(self);
         unsafe { sys.run(ptr) }
     }
@@ -209,5 +213,17 @@ impl World {
     /// Returns `None` if the index is out of range or belongs to an entity that no longer exists.
     pub(super) fn index_to_entity(&self, index: usize) -> Option<Entity> {
         self.entities_set.upgrade(index).map(|gen_bit| Entity(gen_bit))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ValidEntityComponent storage exists on a fresh new world.
+    #[test]
+    fn valid_entity_component_storage_exists() {
+        let world = World::new();
+        assert!(world.get_component_storage::<ValidEntityComponent>().is_some());
     }
 }

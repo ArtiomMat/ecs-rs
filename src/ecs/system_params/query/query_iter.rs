@@ -58,8 +58,10 @@ where
             );
         }
 
-        // Choose strategy, if the driver method causes less lookups prefer that.
-        let strategy = if driver.len() < bits.max_capacity() {
+        // If the driver method causes a lot less lookups prefer that.
+        // Why "a lot"? Because the driver method is hashed, and will cause index chasing almost always,
+        // we only want it if it's really small compared to the bitset method.
+        let strategy = if driver.len() * 10 < bits.max_capacity() {
             Startegy::Driver(driver)
         } else {
             Startegy::BitSet(bits)
@@ -122,8 +124,41 @@ mod tests {
     }
 
     #[test]
-    fn stale() {
-        todo!("Add many entities then remove them and see that we don't get stale ones or panic")
+    fn removed_via_despawn_not_matched() {
+        const MOST_ENTITIES: usize = 100;
+        const LESS_ENTITIES: usize = 56;
+
+        let mut world = World::new();
+
+        for _ in 0..MOST_ENTITIES {
+            _ = world.spawn();
+        }
+
+        // Add i16 only to even entities, and always add i8
+        for i in 0..MOST_ENTITIES {
+            if i % 2 == 0 {
+                world.insert_component(world.index_to_entity(i).unwrap(), 0i16).unwrap();
+            }
+            world.insert_component(world.index_to_entity(i).unwrap(), 0i8).unwrap();
+        }
+
+        // Remove i16 ranging from LESS_ENTITIES to MOST_ENTITIES
+        for i in LESS_ENTITIES..MOST_ENTITIES {
+            if i % 2 == 0 {
+                world.remove_component::<i16>(world.index_to_entity(i).unwrap()).unwrap();
+            }
+        }
+
+        let world_ptr = WorldPtr::new(&mut world);
+        let query: Query<(&i8, &i16, Entity)> = unsafe { Query::fetch(world_ptr) };
+        let iter = QueryIter::new(&query);
+
+        // NOTE: We may fail here because we chose the hashmap driver method
+        for (i, x) in iter.enumerate() {
+            let entity = x.2;
+            assert_eq!(entity.index() as usize, i * 2);
+            assert!((entity.index() as usize) < LESS_ENTITIES);
+        }
     }
 
     #[test]

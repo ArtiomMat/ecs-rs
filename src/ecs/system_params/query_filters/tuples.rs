@@ -2,6 +2,7 @@ use std::collections::hash_map::Keys;
 
 use crate::{
     ecs::{
+        borrow_checker::BorrowChecker,
         entity::Entity,
         system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr},
     },
@@ -17,6 +18,10 @@ macro_rules! generate {
             type State<'w> = ();
 
             type Item<'w> = ($($type::Item<'w>,)+);
+
+            fn borrow(checker: &mut BorrowChecker) {
+                $( $type::borrow(checker); )+
+            }
 
             unsafe fn create_state<'w>(_: WorldPtr<'w>) -> Self::State<'w> {
                 ()

@@ -1,7 +1,7 @@
 use std::{any::TypeId, collections::hash_map::Keys, marker::PhantomData};
 
 use crate::{ecs::{
-    entity::Entity, system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr}, world::ValidEntityComponent,
+    borrow_checker::BorrowChecker, entity::Entity, system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr}, world::ValidEntityComponent,
 }, mem::bit_set::{MultiBits, Op}};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,19 +15,18 @@ where
 
     type Item<'w> = Without<T>;
 
+    fn borrow(_: &mut BorrowChecker) {
+        // There is no way to access T
+    }
+
     unsafe fn create_state<'w>(world: WorldPtr<'w>) -> Self::State<'w> {
         ()
     }
 
-    unsafe fn filter_entity<'w>(
-        state: &mut Self::State<'w>,
-        world: WorldPtr<'w>,
-        entity: Entity,
-    ) -> Option<Self::Item<'w>> {
-        if unsafe { world.get().get_component::<T>(entity).is_err() } {
-            Some(Without(PhantomData))
-        } else {
-            None
+    unsafe fn push_bitset<'w>(world: WorldPtr<'w>, bits: &mut MultiBits<'w>) {
+        // SAFETY: No aliasing
+        if let Some(storage) = unsafe { world.get().get_any_component_storage(TypeId::of::<T>()) } {
+            bits.push(storage.bitset(), Op::Difference);
         }
     }
 
@@ -44,10 +43,15 @@ where
         }
     }
 
-    unsafe fn push_bitset<'w>(world: WorldPtr<'w>, bits: &mut MultiBits<'w>) {
-        // SAFETY: No aliasing
-        if let Some(storage) = unsafe { world.get().get_any_component_storage(TypeId::of::<T>()) } {
-            bits.push(storage.bitset(), Op::Difference);
+    unsafe fn filter_entity<'w>(
+        state: &mut Self::State<'w>,
+        world: WorldPtr<'w>,
+        entity: Entity,
+    ) -> Option<Self::Item<'w>> {
+        if unsafe { world.get().get_component::<T>(entity).is_err() } {
+            Some(Without(PhantomData))
+        } else {
+            None
         }
     }
 }

@@ -1,9 +1,7 @@
 use std::{any::TypeId, collections::hash_map::Keys};
 
 use crate::{ecs::{
-    entity::Entity,
-    system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr},
-    world::ValidEntityComponent,
+    borrow_checker::BorrowChecker, entity::Entity, system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr}, world::ValidEntityComponent,
 }, mem::bit_set::MultiBits};
 
 impl<T> QueryFilter for Option<T>
@@ -14,8 +12,16 @@ where
 
     type Item<'w> = Option<T::Item<'w>>;
 
+    fn borrow(checker: &mut BorrowChecker) {
+        T::borrow(checker);
+    }
+
     unsafe fn create_state<'w>(world: WorldPtr<'w>) -> Self::State<'w> {
         unsafe { T::create_state(world) }
+    }
+
+    unsafe fn push_bitset<'w>(_: WorldPtr<'w>, _: &mut MultiBits<'w>) {
+        // Nothing is equivalent to all intersecting all 1 set
     }
 
     unsafe fn driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
@@ -38,9 +44,5 @@ where
         // Option always succeeds, it is up to T to decide the inner option.
 
         Some(unsafe { T::filter_entity(state, world, entity) })
-    }
-
-    unsafe fn push_bitset<'w>(_: WorldPtr<'w>, _: &mut MultiBits<'w>) {
-        // Nothing is equivalent to all intersecting all 1 set
     }
 }

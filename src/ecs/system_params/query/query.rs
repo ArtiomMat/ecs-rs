@@ -1,10 +1,8 @@
 use std::marker::PhantomData;
 
 use crate::ecs::{
-    entity::Entity,
-    system_params::{
-        query_filters::query_filter::QueryFilter, query_iter::QueryIter, system_param::SystemParam,
-        world_ptr::WorldPtr,
+    borrow_checker::{BorrowChecker}, entity::Entity, system_params::{
+        query::QueryIter, query_filters::query_filter::QueryFilter, system_param::SystemParam, world_ptr::WorldPtr,
     },
 };
 
@@ -27,6 +25,10 @@ where
     Filter: QueryFilter,
 {
     type Item<'w> = Query<'w, Filter>;
+
+    fn borrow(checker: &mut BorrowChecker) {
+        Filter::borrow(checker);
+    }
 
     unsafe fn fetch<'w>(world: WorldPtr<'w>) -> Self::Item<'w> {
         Query {

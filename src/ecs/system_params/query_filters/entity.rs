@@ -1,19 +1,27 @@
 use std::{any::TypeId, collections::hash_map::Keys};
 
-use crate::{ecs::{
-    entity::Entity,
-    system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr},
-    world::ValidEntityComponent,
-}, mem::bit_set::MultiBits};
+use crate::{
+    ecs::{
+        entity::Entity,
+        system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr},
+        world::ValidEntityComponent,
+    },
+    mem::bit_set::MultiBits,
+};
 
-impl QueryFilter for Entity
-{
+impl QueryFilter for Entity {
     type State<'w> = ();
 
     type Item<'w> = Entity;
 
+    fn borrow(_: &mut crate::ecs::borrow_checker::BorrowChecker) {}
+
     unsafe fn create_state<'w>(_: WorldPtr<'w>) -> Self::State<'w> {
         ()
+    }
+
+    unsafe fn push_bitset<'w>(_: WorldPtr<'w>, _: &mut MultiBits<'w>) {
+        // Nothing is equivalent to all intersecting all 1 set
     }
 
     unsafe fn driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
@@ -34,9 +42,5 @@ impl QueryFilter for Entity
         entity: Entity,
     ) -> Option<Self::Item<'w>> {
         Some(entity)
-    }
-
-    unsafe fn push_bitset<'w>(_: WorldPtr<'w>, _: &mut MultiBits<'w>) {
-        // Nothing is equivalent to all intersecting all 1 set
     }
 }
