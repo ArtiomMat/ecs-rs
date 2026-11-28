@@ -234,8 +234,6 @@ mod tests {
         assert!(set.upgrade(index).is_none());
     }
 
-    // ---------- Proposed extras ----------
-
     #[test]
     fn acquire_when_full_returns_none() {
         let mut set = GenBitSet::new(3);
@@ -314,8 +312,16 @@ mod tests {
     #[test]
     fn release_makes_slot_available_again() {
         let mut set = GenBitSet::new(1);
+
         let bit = set.acquire().unwrap();
         assert!(set.acquire().is_none());
+
+        set.release(bit).unwrap();
+        assert!(set.acquire().is_some());
+
+        set.release(bit).unwrap();
+        assert!(set.acquire().is_some());
+
         set.release(bit).unwrap();
         assert!(set.acquire().is_some());
     }
