@@ -6,7 +6,7 @@ use crate::{
         entity::Entity,
         storages::{AnyComponentStorage, ComponentStorage},
         system_params::query_filters::query_filter::QueryFilter,
-        world::ValidEntityComponent,
+        world::SpawnedEntityComponent,
     },
     mem::bit_set::{MultiBits, Op::Intersection},
 };
@@ -31,12 +31,12 @@ where
 {
     unsafe fn get_valid_entity_component_storage(
         query: &'a Query<'w, Filter>,
-    ) -> &'w ComponentStorage<ValidEntityComponent> {
+    ) -> &'w ComponentStorage<SpawnedEntityComponent> {
         unsafe {
             query
                 .world
                 .get()
-                .get_component_storage::<ValidEntityComponent>()
+                .get_component_storage::<SpawnedEntityComponent>()
                 .unwrap()
         }
     }

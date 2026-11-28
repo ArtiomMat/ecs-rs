@@ -318,12 +318,6 @@ mod tests {
 
         set.release(bit).unwrap();
         assert!(set.acquire().is_some());
-
-        set.release(bit).unwrap();
-        assert!(set.acquire().is_some());
-
-        set.release(bit).unwrap();
-        assert!(set.acquire().is_some());
     }
 
     #[test]

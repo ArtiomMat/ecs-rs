@@ -1,7 +1,7 @@
 use std::{any::TypeId, collections::hash_map::Keys};
 
 use crate::{ecs::{
-    borrow_checker::BorrowChecker, entity::Entity, system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr}, world::ValidEntityComponent,
+    borrow_checker::BorrowChecker, entity::Entity, system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr}, world::SpawnedEntityComponent,
 }, mem::bit_set::MultiBits};
 
 impl<T> QueryFilter for Option<T>
@@ -31,7 +31,7 @@ where
         unsafe {
             world
                 .get()
-                .get_any_component_storage(TypeId::of::<ValidEntityComponent>())
+                .get_any_component_storage(TypeId::of::<SpawnedEntityComponent>())
                 .map(|s| s.entities())
         }
     }

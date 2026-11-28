@@ -4,7 +4,7 @@ use crate::{
     ecs::{
         entity::Entity,
         system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr},
-        world::ValidEntityComponent,
+        world::SpawnedEntityComponent,
     },
     mem::bit_set::MultiBits,
 };
@@ -31,7 +31,7 @@ impl QueryFilter for Entity {
         unsafe {
             world
                 .get()
-                .get_any_component_storage(TypeId::of::<ValidEntityComponent>())
+                .get_any_component_storage(TypeId::of::<SpawnedEntityComponent>())
                 .map(|s| s.entities())
         }
     }

@@ -5,12 +5,8 @@ use std::{
 
 use crate::{
     ecs::{
-        entity::Entity,
-        storages::{AnyComponentStorage, ComponentStorage},
-        system::System,
-        system_params::world_ptr::WorldPtr,
-    },
-    mem::gen_bit_set::GenBitSet,
+        entity::Entity, storages::{AnyComponentStorage, ComponentStorage, ResourceStorage, resource_storage::AnyResourceStorage}, system::System, system_params::world_ptr::WorldPtr,
+    }, mem::gen_bit_set::GenBitSet,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -25,28 +21,39 @@ pub enum Error {
 ///
 /// It is a crucial part of cleanup of despawned entities.
 /// Without it the world cannot remove components.
-///
-/// It's guaranteed to exit.
-pub(super) struct ValidEntityComponent {
+pub(super) struct SpawnedEntityComponent {
     owned_components: HashSet<TypeId>,
+}
+
+/// All ran(at least once) systems have this resource.
+///
+/// Important to know what components are dirty relative to
+/// given systems.
+pub(super) struct RanSystemResource {
+    ran_tick: usize,
 }
 
 pub struct World {
     tick_count: usize,
     entities_set: GenBitSet,
     component_storages: HashMap<TypeId, Box<dyn AnyComponentStorage>>,
+    /// Maps the type of the resource itself to the resource storage.
+    resource_storages: HashMap<TypeId, Box<dyn AnyResourceStorage>>,
 }
 
 impl World {
-    /// The returned world always contains the [`ValidEntityComponent`] storage.
     pub fn new() -> Self {
         let mut world = Self {
             entities_set: GenBitSet::new(8),
             component_storages: HashMap::new(),
+            resource_storages: HashMap::new(),
             tick_count: 0,
         };
-        // Some logic relies on this always existing
-        world.get_component_storage_mut::<ValidEntityComponent>();
+
+        // Some logic relies on these always existing
+        world.get_component_storage_mut::<SpawnedEntityComponent>();
+        world.get_resource_storage_mut::<RanSystemResource>();
+
         world
     }
 
@@ -64,7 +71,7 @@ impl World {
 
         self.insert_component(
             entity,
-            ValidEntityComponent {
+            SpawnedEntityComponent {
                 owned_components: HashSet::new(),
             },
         )
@@ -79,7 +86,7 @@ impl World {
             .map_err(|_| Error::Despawned(entity))?;
 
         let valid_component = self
-            .remove_component::<ValidEntityComponent>(entity)
+            .remove_component::<SpawnedEntityComponent>(entity)
             .expect("Exists in entities_set");
 
         for type_id in valid_component.owned_components.iter() {
@@ -107,7 +114,7 @@ impl World {
         let storage = self.get_component_storage_mut::<T>();
         storage.insert(entity, component, tick);
 
-        let valid_storage = self.get_component_storage_mut::<ValidEntityComponent>();
+        let valid_storage = self.get_component_storage_mut::<SpawnedEntityComponent>();
         let valid_component = valid_storage
             .get_mut(entity, tick)
             .expect("All entites have this component");
@@ -135,7 +142,7 @@ impl World {
 
         let tick = self.tick_count;
 
-        let valid_storage = self.get_component_storage_mut::<ValidEntityComponent>();
+        let valid_storage = self.get_component_storage_mut::<SpawnedEntityComponent>();
         let valid_component = valid_storage
             .get_mut(entity, tick)
             .expect("All entites have this component");
@@ -163,6 +170,29 @@ impl World {
         storage
             .get_mut(entity, tick)
             .ok_or(Error::ComponentNotFound(entity))
+    }
+
+    pub(super) fn get_resource_storage_mut<T: 'static>(&mut self) -> &mut ResourceStorage<T> {
+        let type_id = TypeId::of::<T>();
+
+        let type_erased: &mut dyn Any = &mut **self
+            .resource_storages
+            .entry(type_id)
+            .or_insert(Box::new(ResourceStorage::<T>::new()));
+
+        type_erased.downcast_mut::<ResourceStorage<T>>().unwrap()
+    }
+
+    pub(super) fn get_resource_storage<T: 'static>(&self) -> Option<&ResourceStorage<T>> {
+        let type_id = TypeId::of::<T>();
+
+        let type_erased: &dyn Any = &**self.resource_storages.get(&type_id)?;
+
+        type_erased.downcast_ref()
+    }
+
+    pub fn insert_global<T: 'static>(&mut self, global: T) {
+        self.get_resource_storage_mut::<T>().insert_global(global);
     }
 
     pub fn run_system<'w, M, S>(&'w mut self, mut sys: S) -> S::Result
@@ -220,10 +250,11 @@ impl World {
 mod tests {
     use super::*;
 
-    /// ValidEntityComponent storage exists on a fresh new world.
+    /// SpawnedEntityComponent and RanSystemResource storages exists on a fresh new world.
     #[test]
-    fn valid_entity_component_storage_exists() {
+    fn fundamental_storages_exist() {
         let world = World::new();
-        assert!(world.get_component_storage::<ValidEntityComponent>().is_some());
+        assert!(world.get_component_storage::<SpawnedEntityComponent>().is_some());
+        assert!(world.get_resource_storage::<RanSystemResource>().is_some());
     }
 }
