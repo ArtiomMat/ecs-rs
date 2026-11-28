@@ -8,31 +8,33 @@ pub trait System<Marker> {
     unsafe fn run(&mut self, world: WorldPtr) -> Self::Result;
 }
 
-impl<F, A, R> System<PhantomData<fn(A) -> R>> for F
-where
-    F: FnMut(A) -> R,
-    F: for<'a> FnMut(A::Item<'a>) -> R,
-    A: SystemParam,
-{
-    type Result = R;
+macro_rules! generate {
+    ($( $type: ident ),+) => {
+        impl<F, $($type,)+ R> System<PhantomData<fn($($type,)+) -> R>> for F
+        where
+            F: FnMut($($type,)+) -> R,
+            F: for<'a> FnMut($( $type::Item<'a>, )+) -> R,
+            $( $type: SystemParam, )+
+        {
+            type Result = R;
 
-    unsafe fn run(&mut self, world: WorldPtr) -> Self::Result {
-        // SAFETY: Relying on validation above
-        unsafe { self(A::fetch(world)) }
-    }
+            unsafe fn run(&mut self, world: WorldPtr) -> Self::Result {
+                // SAFETY: Relying on validation above
+                unsafe { self($( $type::fetch(world), )+) }
+            }
+        }
+    };
 }
 
-impl<F, A, B, R> System<PhantomData<fn(A, B) -> R>> for F
-where
-    F: FnMut(A, B) -> R,
-    F: for<'a> FnMut(A::Item<'a>, B:: Item<'a>) -> R,
-    A: SystemParam,
-    B: SystemParam,
-{
-    type Result = R;
-
-    unsafe fn run(&mut self, world: WorldPtr) -> Self::Result {
-        // SAFETY: Relying on validation above
-        unsafe { self(A::fetch(world), B::fetch(world)) }
-    }
-}
+generate!(A);
+generate!(A, B);
+generate!(A, B, C);
+generate!(A, B, C, D);
+generate!(A, B, C, D, E);
+generate!(A, B, C, D, E, G);
+generate!(A, B, C, D, E, G, H);
+generate!(A, B, C, D, E, G, H, I);
+generate!(A, B, C, D, E, G, H, I, J);
+generate!(A, B, C, D, E, G, H, I, J, K);
+generate!(A, B, C, D, E, G, H, I, J, K, L);
+generate!(A, B, C, D, E, G, H, I, J, K, L, M);
