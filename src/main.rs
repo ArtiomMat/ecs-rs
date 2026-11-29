@@ -1,4 +1,5 @@
 mod ecs;
+mod asset;
 mod mem;
 
 #[derive(Debug, Clone, Copy)]

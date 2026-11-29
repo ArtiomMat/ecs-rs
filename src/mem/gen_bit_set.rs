@@ -37,7 +37,7 @@ impl GenBitSet {
         Self { bits, generations }
     }
 
-    pub fn resize(&mut self, size: usize) {
+    pub fn grow(&mut self, size: usize) {
         self.bits.grow(size);
         self.generations.resize(size, 0);
     }
@@ -62,6 +62,13 @@ impl GenBitSet {
             index: index as u32,
             generation,
         })
+    }
+
+    pub fn acquire_or_double(&mut self) -> GenBit {
+        self.acquire().or_else(|| {
+            self.grow(self.capacity() * 2);
+            self.acquire()
+        }).expect("Just resized")
     }
 
     pub fn release(&mut self, bit: GenBit) -> Result<(), Error> {
@@ -159,7 +166,7 @@ mod tests {
         let bit = set.acquire().unwrap();
 
         let new_size = SIZE * 2;
-        set.resize(new_size);
+        set.grow(new_size);
 
         assert_eq!(set.capacity(), new_size);
         assert_eq!(set.generations.len(), new_size);

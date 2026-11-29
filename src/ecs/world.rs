@@ -1,11 +1,20 @@
 use std::{
-    any::{Any, TypeId}, collections::{HashMap, HashSet}, fmt::Debug,
+    any::{Any, TypeId},
+    collections::{HashMap, HashSet},
+    fmt::Debug,
 };
 
 use crate::{
     ecs::{
-        entity::Entity, storages::{AnyComponentStorage, ComponentStorage, ResourceStorage, resource_storage::AnyResourceStorage}, system::System, system_params::world_ptr::WorldPtr,
-    }, mem::gen_bit_set::GenBitSet,
+        entity::Entity,
+        storages::{
+            AnyComponentStorage, ComponentStorage, ResourceStorage,
+            resource_storage::AnyResourceStorage,
+        },
+        system::System,
+        system_params::world_ptr::WorldPtr,
+    },
+    mem::gen_bit_set::GenBitSet,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -59,14 +68,7 @@ impl World {
     }
 
     pub fn spawn(&mut self) -> Entity {
-        let gen_bit = self
-            .entities_set
-            .acquire()
-            .or_else(|| {
-                self.entities_set.resize(self.entities_set.capacity() * 2);
-                self.entities_set.acquire()
-            })
-            .unwrap();
+        let gen_bit = self.entities_set.acquire_or_double();
 
         let entity = Entity(gen_bit);
 
@@ -147,7 +149,9 @@ impl World {
         let spawned_entity_component = valid_storage
             .get_mut(entity, tick)
             .expect("All entites have this component");
-        spawned_entity_component.owned_components.remove(&TypeId::of::<T>());
+        spawned_entity_component
+            .owned_components
+            .remove(&TypeId::of::<T>());
 
         let storage = self.get_component_storage_mut::<T>();
 
@@ -252,7 +256,9 @@ impl World {
 
     /// Returns `None` if the index is out of range or belongs to an entity that no longer exists.
     pub(super) fn index_to_entity(&self, index: usize) -> Option<Entity> {
-        self.entities_set.upgrade(index).map(|gen_bit| Entity(gen_bit))
+        self.entities_set
+            .upgrade(index)
+            .map(|gen_bit| Entity(gen_bit))
     }
 }
 
@@ -264,7 +270,11 @@ mod tests {
     #[test]
     fn fundamental_storages_exist() {
         let world = World::new();
-        assert!(world.get_component_storage::<SpawnedEntityComponent>().is_some());
+        assert!(
+            world
+                .get_component_storage::<SpawnedEntityComponent>()
+                .is_some()
+        );
         assert!(world.get_resource_storage::<RanSystemResource>().is_some());
     }
 }
