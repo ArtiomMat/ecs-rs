@@ -1,3 +1,5 @@
+//! Implements tuples of query parameters.
+
 use std::collections::hash_map::Keys;
 
 use crate::{
@@ -43,9 +45,9 @@ macro_rules! generate {
                 }
             }
 
-            unsafe fn driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
+            unsafe fn get_driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
                 // SAFETY: We create the slice one by one it is safe to call `driver()` sequentially.
-                let min_i = unsafe { [ $( $type::driver(world), )+ ] }
+                let min_i = unsafe { [ $( $type::get_driver(world), )+ ] }
                     .iter()
                     .enumerate()
                     .min_by_key(|&(_index, driver)| driver.as_ref().map(|d| d.len()))
@@ -54,7 +56,7 @@ macro_rules! generate {
                 // SAFETY: We call `driver()` once per pattern.
                 unsafe {
                     match min_i {
-                        $( $index => $type::driver(world), )+
+                        $( $index => $type::get_driver(world), )+
                         _ => unreachable!(),
                     }
                 }

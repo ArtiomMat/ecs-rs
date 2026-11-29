@@ -9,5 +9,5 @@ pub trait SystemParam {
     /// Inserts all its borrows here
     fn borrow(checker: &mut BorrowChecker);
 
-    unsafe fn fetch<'w>(world: WorldPtr<'w>) -> Self::Item<'w>;
+    unsafe fn fetch<'w>(world: WorldPtr<'w>) -> Option<Self::Item<'w>>;
 }

@@ -1,3 +1,5 @@
+//! Implements the requirement of the entity to have no component `T`.
+
 use std::{any::TypeId, collections::hash_map::Keys, marker::PhantomData};
 
 use crate::{ecs::{
@@ -30,7 +32,7 @@ where
         }
     }
 
-    unsafe fn driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
+    unsafe fn get_driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
         // We return the set of all entities because we have no way to obtain
         // an iterator over those without T as of now.
 

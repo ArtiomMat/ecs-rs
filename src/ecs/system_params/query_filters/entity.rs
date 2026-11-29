@@ -1,3 +1,5 @@
+//! Implements retrieval of the associated `Entity` of each result in a query.
+
 use std::{any::TypeId, collections::hash_map::Keys};
 
 use crate::{
@@ -24,7 +26,7 @@ impl QueryFilter for Entity {
         // Nothing is equivalent to all intersecting all 1 set
     }
 
-    unsafe fn driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
+    unsafe fn get_driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
         // Driver is the set of all entities.
 
         // SAFETY: No aliasing

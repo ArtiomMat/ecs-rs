@@ -30,11 +30,11 @@ where
         Filter::borrow(checker);
     }
 
-    unsafe fn fetch<'w>(world: WorldPtr<'w>) -> Self::Item<'w> {
-        Query {
+    unsafe fn fetch<'w>(world: WorldPtr<'w>) -> Option<Self::Item<'w>> {
+        Some(Query {
             _phantom_filter: Default::default(),
             world: world,
-        }
+        })
     }
 }
 
@@ -85,7 +85,7 @@ mod tests {
 
         let world_ptr = WorldPtr::new(&mut world);
 
-        let query: Query<(&i8, &i16)> = unsafe { Query::fetch(world_ptr) };
+        let query: Query<(&i8, &i16)> = unsafe { Query::fetch(world_ptr).unwrap() };
 
         assert_eq!(query.get(e0), Some((&1, &2)));
         assert_eq!(query.get(e1), None);
@@ -118,7 +118,7 @@ mod tests {
 
         let world_ptr = WorldPtr::new(&mut world);
 
-        let query: Query<(&i8, ecs::Without<i16>)> = unsafe { Query::fetch(world_ptr) };
+        let query: Query<(&i8, ecs::Without<i16>)> = unsafe { Query::fetch(world_ptr).unwrap() };
 
         assert_eq!(query.get(e0), None);
         assert_eq!(query.get(e1).unwrap().0, &3i8);

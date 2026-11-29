@@ -1,3 +1,5 @@
+//! Implements basic read/write access.
+
 use std::{any::TypeId, collections::hash_map::Keys};
 
 use crate::{
@@ -25,7 +27,7 @@ where
     fn borrow(checker: &mut BorrowChecker) {
         checker
             .read::<T>(BorrowStorage::Component)
-            .unwrap_or_else(|e| panic!("{} {}", e, std::any::type_name::<T>()))
+            .unwrap_or_else(|e| panic!("Query: {}: {}", std::any::type_name::<T>(), e))
     }
 
     unsafe fn create_state<'w>(world: WorldPtr<'w>) -> Self::State<'w> {
@@ -39,7 +41,7 @@ where
         }
     }
 
-    unsafe fn driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
+    unsafe fn get_driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
         // SAFETY: No aliasing
         unsafe {
             world
@@ -69,7 +71,7 @@ where
     fn borrow(checker: &mut BorrowChecker) {
         checker
             .write::<T>(BorrowStorage::Component)
-            .unwrap_or_else(|e| panic!("{} {}", e, std::any::type_name::<T>()))
+            .unwrap_or_else(|e| panic!("Query: {}: {}", std::any::type_name::<T>(), e))
     }
 
     unsafe fn create_state<'w>(world: WorldPtr<'w>) -> Self::State<'w> {
@@ -83,7 +85,7 @@ where
         }
     }
 
-    unsafe fn driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
+    unsafe fn get_driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
         // SAFETY: No aliasing
         unsafe {
             world

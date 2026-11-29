@@ -15,11 +15,20 @@ struct PlayerTag;
 #[derive(Debug, Clone, Copy)]
 struct EnemyTag;
 
-fn check_enemy_and_player(lol: ecs::Query<(&PlayerTag, &mut Glyph)>, lol2: ecs::Query<(&EnemyTag, &Glyph)>) {
-    for x in lol.iter() {
+struct Camera {
+    x: u32,
+}
+
+fn check_enemy_and_player(
+    camera: &mut Camera,
+    players: ecs::Query<(&PlayerTag, &Glyph)>,
+    enemies: ecs::Query<(&EnemyTag, &Glyph)>,
+) {
+    println!("{}", camera.x);
+    for x in players.iter() {
         println!("PLAYER: {:?} {:?}", x.0, x.1);
     }
-    for x in lol2.iter() {
+    for x in enemies.iter() {
         println!("ENEMY: {:?} {:?}", x.0, x.1);
     }
 }
@@ -38,7 +47,9 @@ fn main() -> anyhow::Result<()> {
     world.insert_component(e3, Health(34.0))?;
     world.insert_component(e3, Glyph('c'))?;
 
-    world.run_system(check_enemy_and_player);
+    world.insert_global(Camera {x: 10});
+
+    world.run_system(check_enemy_and_player).unwrap();
 
     Ok(())
 }

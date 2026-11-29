@@ -1,20 +1,13 @@
 use std::marker::PhantomData;
 
 use crate::ecs::{
+    system::system::System,
     borrow_checker::BorrowChecker,
     system_params::{system_param::SystemParam, world_ptr::WorldPtr},
 };
 
-pub trait System<Marker> {
-    type Result;
-
-    fn borrow_check();
-
-    unsafe fn run(&mut self, world: WorldPtr) -> Self::Result;
-}
-
 /// Implements [`System`] for functions that take any [`SystemParam`] and
-/// return any arbitrary value back.
+/// return a `Result<T, E>` back.
 ///
 /// Done through a few tricks(that I still don't fully understand tbh):
 /// - `where F: FnMut($($type,)+) -> R` makes it so that the signature
@@ -43,9 +36,9 @@ macro_rules! generate {
                 $( $type::borrow(&mut borrow_checker); )+
             }
 
-            unsafe fn run(&mut self, world: WorldPtr) -> Self::Result {
+            unsafe fn run(&mut self, world: WorldPtr) -> Option<Self::Result> {
                 // SAFETY: Relying on validation above
-                unsafe { self($( $type::fetch(world), )+) }
+                Some(unsafe { self($( $type::fetch(world)?, )+) })
             }
         }
     };

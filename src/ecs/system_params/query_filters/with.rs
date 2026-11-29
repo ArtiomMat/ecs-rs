@@ -1,3 +1,5 @@
+//! Implements the requirement of the entity to have some component `T`.
+
 use std::{any::TypeId, collections::hash_map::Keys, marker::PhantomData};
 
 use crate::{
@@ -35,7 +37,7 @@ where
         }
     }
 
-    unsafe fn driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
+    unsafe fn get_driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
         // SAFETY: No aliasing
         unsafe {
             world

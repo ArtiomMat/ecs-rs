@@ -18,11 +18,14 @@ pub trait QueryFilter {
 
     unsafe fn create_state<'w>(world: WorldPtr<'w>) -> Self::State<'w>;
 
-    /// Returns a bitset reference + operation.
-    /// This is used for bitset intersection based iteration over entities.
+    /// Pushes a bitset into `bits` to narrow down the search for matching
+    /// entities of the query. The pushed bitset+operation **must** result
+    /// in the set of all entities that would match this filter.
     ///
-    /// May or may not be utilized depending on the query iterator's logic.
-    /// Optional anyway.
+    /// Pushing is optional, this can be a no-op if it's non-trivial to
+    /// express the operation.
+    ///
+    /// Iterator decides if it will use the bitset method or the driver method.
     ///
     /// # Safety
     /// The returned value immutably references `world`, you must
@@ -30,18 +33,19 @@ pub trait QueryFilter {
     /// value is unused.
     unsafe fn push_bitset<'w>(world: WorldPtr<'w>, bits: &mut MultiBits<'w>) {}
 
-    /// Returns an exact size iterator that can be compared to others
-    /// in size, and later actually iterated, for the smallest subset
-    /// of entities that the query should check.
+    /// Returns an exact size iterator that is derived from the component storage
+    /// hashmap of entities. It is compared to proposals of other query filters,
+    /// with the smallest one chosen for iteration.
     ///
-    /// May or may not be utilized depending on the query iterator's logic.
-    /// Optional anyway.
+    /// Optional.
+    ///
+    /// Iterator decides if it will use the bitset method or the driver method.
     ///
     /// # Safety
     /// The returned value immutably references `world`, you must
     /// not mutably reference `world` again until the returned
     /// value is unused.
-    unsafe fn driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>>;
+    unsafe fn get_driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>>;
 
     unsafe fn filter_entity<'w>(
         state: &mut Self::State<'w>,

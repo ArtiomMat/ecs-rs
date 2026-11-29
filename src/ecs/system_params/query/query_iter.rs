@@ -44,7 +44,7 @@ where
     pub fn new(query: &'a Query<'w, Filter>) -> Self {
         // SAFETY: No aliasing
         let driver = unsafe {
-            Filter::driver(query.world)
+            Filter::get_driver(query.world)
                 .unwrap_or(Self::get_valid_entity_component_storage(query).entities())
         };
 
@@ -117,7 +117,7 @@ mod tests {
         let mut world = World::new();
 
         let world_ptr = WorldPtr::new(&mut world);
-        let query: Query<(&i8, &i16)> = unsafe { Query::fetch(world_ptr) };
+        let query: Query<(&i8, &i16)> = unsafe { Query::fetch(world_ptr).unwrap() };
         let mut iter = QueryIter::new(&query);
 
         assert_eq!(iter.next(), None)
@@ -150,7 +150,7 @@ mod tests {
         }
 
         let world_ptr = WorldPtr::new(&mut world);
-        let query: Query<(&i8, &i16, Entity)> = unsafe { Query::fetch(world_ptr) };
+        let query: Query<(&i8, &i16, Entity)> = unsafe { Query::fetch(world_ptr).unwrap() };
         let iter = QueryIter::new(&query);
 
         // NOTE: We may fail here because we chose the hashmap driver method

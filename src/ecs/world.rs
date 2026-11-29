@@ -1,6 +1,5 @@
 use std::{
-    any::{Any, TypeId},
-    collections::{HashMap, HashSet},
+    any::{Any, TypeId}, collections::{HashMap, HashSet}, fmt::Debug,
 };
 
 use crate::{
@@ -29,8 +28,10 @@ pub(super) struct SpawnedEntityComponent {
 ///
 /// Important to know what components are dirty relative to
 /// given systems.
+#[derive(Default)]
 pub(super) struct RanSystemResource {
-    ran_tick: usize,
+    /// The tick of the last run, if it's the first time `None`.
+    last_tick: Option<usize>,
 }
 
 pub struct World {
@@ -85,11 +86,11 @@ impl World {
             .release(*entity)
             .map_err(|_| Error::Despawned(entity))?;
 
-        let valid_component = self
+        let spawned_entity_component = self
             .remove_component::<SpawnedEntityComponent>(entity)
             .expect("Exists in entities_set");
 
-        for type_id in valid_component.owned_components.iter() {
+        for type_id in spawned_entity_component.owned_components.iter() {
             let storage = self
                 .component_storages
                 .get_mut(type_id)
@@ -143,10 +144,10 @@ impl World {
         let tick = self.tick_count;
 
         let valid_storage = self.get_component_storage_mut::<SpawnedEntityComponent>();
-        let valid_component = valid_storage
+        let spawned_entity_component = valid_storage
             .get_mut(entity, tick)
             .expect("All entites have this component");
-        valid_component.owned_components.remove(&TypeId::of::<T>());
+        spawned_entity_component.owned_components.remove(&TypeId::of::<T>());
 
         let storage = self.get_component_storage_mut::<T>();
 
@@ -192,17 +193,26 @@ impl World {
     }
 
     pub fn insert_global<T: 'static>(&mut self, global: T) {
-        self.get_resource_storage_mut::<T>().insert_global(global);
+        self.get_resource_storage_mut::<T>().insert_global(global)
     }
 
-    pub fn run_system<'w, M, S>(&'w mut self, mut sys: S) -> S::Result
+    pub fn remove_global<T: 'static>(&mut self) -> Option<T> {
+        self.get_resource_storage_mut::<T>().remove_global()
+    }
+
+    pub fn run_system<'w, M, S>(&'w mut self, mut sys: S) -> Option<S::Result>
     where
         S: System<M>,
+        S::Result: Debug,
     {
         S::borrow_check();
 
         let ptr = WorldPtr::new(self);
         unsafe { sys.run(ptr) }
+    }
+
+    pub fn tick(&mut self) {
+        self.tick_count += 1;
     }
 
     /// If the component storage doesn't already exist creates it. So can't error.
