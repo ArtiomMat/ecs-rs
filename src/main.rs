@@ -1,6 +1,7 @@
 mod ecs;
 mod asset;
 mod mem;
+mod core;
 
 #[derive(Debug, Clone, Copy)]
 struct Health(f32);
@@ -35,6 +36,9 @@ fn check_enemy_and_player(
 }
 
 fn main() -> anyhow::Result<()> {
+    core::log::apply_logger(log::Level::Info)?;
+    log::error!("LET'S RAVE");
+
     let mut world = ecs::World::new();
     let e = world.spawn();
     world.insert_component(e, Health(32.0))?;

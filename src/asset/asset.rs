@@ -1,4 +1,4 @@
-use std::{any::TypeId, marker::PhantomData, sync::{Arc, RwLock}};
+use std::{any::TypeId, marker::PhantomData, sync::{self, Arc, RwLock}};
 
 use crate::{asset::loader::SharedLoader, mem::gen_bit_set::GenBit};
 
@@ -28,11 +28,26 @@ pub struct AnyAsset {
 
 /// An asset is a wrapper for
 pub struct Asset<T> {
-    _phantom: Arc<fn() -> T>,
+    _phantom: PhantomData<fn() -> T>,
     gen_bit: GenBit,
-    shared: Arc<SharedLoader>,
+    shared: sync::Weak<SharedLoader>,
 }
 
 impl<T> Asset<T> {
+    pub fn new(gen_bit: GenBit, shared: &Arc<SharedLoader>) -> Self {
+        Self {
+            _phantom: PhantomData,
+            gen_bit,
+            shared: Arc::downgrade(shared),
+        }
+    }
+}
 
+impl<T> Asset<T> where T: 'static {
+    pub fn as_any(&self) -> AnyAsset {
+        AnyAsset {
+            type_id: TypeId::of::<T>(),
+            gen_bit: self.gen_bit,
+        }
+    }
 }

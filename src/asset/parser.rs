@@ -1,32 +1,45 @@
 use std::{io::BufRead, marker::PhantomData};
 
 #[derive(thiserror::Error, Debug)]
-pub enum Error {
+pub enum ParserError {
     #[error("Invalid format")]
     InvalidFormat(String),
 
 }
 
 /// `Marker` is for the blanket function implementation, can be ignored.
-pub trait Parser<Marker = ()> {
-    type Parsed;
+pub trait Parser<Marker = ()>: Send + Sync {
+    type Parsed: Sync;
 
-    fn parse<R>(&mut self, r: R) -> Self::Parsed
-    where
-        R: BufRead;
+    fn parse(&mut self, r: &mut dyn BufRead) -> Result<Self::Parsed, ParserError>;
 }
 
-impl<F, A, Parsed> Parser<PhantomData<fn(A) -> Parsed>> for F
-where
-    F: FnMut(A) -> Parsed,
-    A: BufRead,
-{
-    type Parsed = Parsed;
+// impl<F, Parsed> Parser<PhantomData<fn(&mut dyn BufRead) -> Result<Parsed, ParserError>>> for F
+// where
+//     F: FnMut(&mut dyn BufRead) -> Result<Parsed, ParserError>,
+//     Parsed: Sync,
+// {
+//     type Parsed = Parsed;
+//
+//     fn parse(&mut self, r: &mut dyn BufRead) -> Result<Self::Parsed, ParserError>
+//     {
+//         self(r)
+//     }
+// }
 
-    fn parse<R>(&mut self, r: R) -> Self::Parsed
-    where
-        R: BufRead,
-    {
-        self.parse(r)
+pub struct FailingParser<T>(PhantomData<fn() -> T>);
+
+impl<T> FailingParser<T> {
+    pub fn new() -> Self {
+        Self(PhantomData)
     }
+}
+
+impl<T> Parser for FailingParser<T> where T: Sync {
+    type Parsed = T;
+
+    fn parse(&mut self, _: &mut dyn BufRead) -> Result<T, ParserError> {
+        Err(ParserError::InvalidFormat(format!("Failing parser invoked for {}", std::any::type_name::<T>())))
+    }
+
 }

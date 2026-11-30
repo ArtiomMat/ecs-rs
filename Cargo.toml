@@ -10,3 +10,10 @@ fixedbitset = "0.5.9"
 # Errors
 anyhow = "1"
 thiserror = "2"
+# Logging
+log = { version = "0.4.29", features = [
+    "kv"
+] }
+fern = { version = "0.7", features = [
+    "colored"
+] }

@@ -4,7 +4,5 @@ use crate::asset::parser::Parser;
 
 /// `Marker` is for the blanket function implementation, can be ignored.
 pub trait Streamer<Marker = ()> {
-    type Parsed;
-
-    fn stream<P>(&mut self, parser: &mut dyn Parser<Parsed = P>) ->
+    fn stream(&mut self, path: &String) -> Box<dyn BufRead>;
 }
