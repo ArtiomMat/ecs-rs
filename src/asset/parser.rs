@@ -1,7 +1,7 @@
 use std::{io::{self, BufRead}, marker::PhantomData};
 
 #[derive(thiserror::Error, Debug)]
-pub enum ParserError {
+pub enum ParseError {
     #[error("Invalid format: {0}")]
     InvalidFormat(String),
     #[error("IO error: {0}")]
@@ -12,7 +12,7 @@ pub enum ParserError {
 pub trait Parser<Marker = ()>: Send + Sync {
     type Parsed: Sync;
 
-    fn parse(&mut self, r: &mut dyn BufRead) -> Result<Self::Parsed, ParserError>;
+    fn parse(&mut self, r: &mut dyn BufRead) -> Result<Self::Parsed, ParseError>;
 }
 
 // impl<F, Parsed> Parser<PhantomData<fn(&mut dyn BufRead) -> Result<Parsed, ParserError>>> for F
@@ -40,8 +40,8 @@ impl<T> FailingParser<T> {
 impl<T> Parser for FailingParser<T> where T: Sync {
     type Parsed = T;
 
-    fn parse(&mut self, _: &mut dyn BufRead) -> Result<T, ParserError> {
-        Err(ParserError::InvalidFormat(format!("Failing parser invoked for {}", std::any::type_name::<T>())))
+    fn parse(&mut self, _: &mut dyn BufRead) -> Result<T, ParseError> {
+        Err(ParseError::InvalidFormat(format!("Failing parser invoked for {}", std::any::type_name::<T>())))
     }
 
 }

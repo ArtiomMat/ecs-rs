@@ -1,6 +1,7 @@
 use std::{
     any::Any,
     collections::HashMap,
+    io::BufRead,
     sync::{
         OnceLock,
         atomic::{AtomicU32, Ordering},
@@ -8,16 +9,19 @@ use std::{
 };
 
 use crate::{
-    asset::parser::{self, Parser},
+    asset::{
+        ParseError, StreamError,
+        parser::{self, Parser},
+    },
     mem::{GenBit, GenBitSet},
 };
 
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
     #[error("Failed to stream")]
-    Stream,
+    Stream(StreamError),
     #[error("Failed to parse")]
-    Parse,
+    Parse(ParseError),
 }
 
 struct Slot<T> {
@@ -38,7 +42,11 @@ pub struct Storage<T> {
 
 pub trait AnyStorage: Any + Send + Sync {
     fn find(&self, path: &String) -> Option<GenBit>;
-    fn store(&self, path: &String) -> Option<GenBit>;
+    fn parse_and_store(
+        &mut self,
+        stream_result: &mut Result<Box<dyn BufRead>, StreamError>,
+        gen_bit: GenBit,
+    ) -> bool;
 }
 
 impl<T> Storage<T>
@@ -117,19 +125,39 @@ where
             return false;
         }
         // SAFETY: We know it is valid
-        unsafe { self.store_unchecked(gen_bit) };
+        unsafe { self.store_unchecked(gen_bit, result) };
         true
     }
+
+    fn parse_and_store(&mut self, r: &mut dyn BufRead, gen_bit: GenBit) -> bool {
+        let result = self.parser.parse(r).map_err(|e| Error::Parse(e));
+        self.store(gen_bit, result)
+    }
+
+    // TODO: Useless because accessing the storage would deadlock anyway, because the worker needs it to actually make the wait stop(by loading into it).
+    // fn wait(&self, gen_bit: GenBit) -> bool {
+    //     if self.get_slot(gen_bit).is_none() {
+    //         return false;
+    //     }
+    //     self.slots[gen_bit.index() as usize]
+    //         .as_ref()
+    //         .expect("Must exist")
+    //         .state
+    //         .wait();
+    //     true
+    // }
 
     /// # Panics
     /// If the slot is `None`.
     ///
     /// # Safety
     /// Ensure that `get()` or `get_mut()` succeeded.
-    unsafe fn store_unchecked(&mut self, gen_bit: GenBit) {
+    unsafe fn store_unchecked(&mut self, gen_bit: GenBit, result: Result<T, Error>) -> bool {
         // SAFETY: Guaranteed by caller that the index is valid
-        let slot = unsafe { self.slots.get_unchecked_mut(gen_bit.index() as usize) }.as_mut().unwrap();
-        slot.
+        let slot = unsafe { self.slots.get_unchecked_mut(gen_bit.index() as usize) }
+            .as_mut()
+            .unwrap();
+        slot.state.set(result).is_ok()
     }
 
     /// # Safety
@@ -138,7 +166,7 @@ where
         // SAFETY: Guaranteed by caller that the index is valid
         let slot = unsafe { self.slots.get_unchecked_mut(gen_bit.index() as usize) };
 
-        let path = std::mem::take(&mut slot.path);
+        let path = std::mem::take(&mut slot.as_mut().unwrap().path);
         self.path_to_gen_bit.remove(&path);
 
         *slot = None;
@@ -151,5 +179,16 @@ where
 {
     fn find(&self, path: &String) -> Option<GenBit> {
         self.find(path)
+    }
+
+    fn parse_and_store(
+        &mut self,
+        stream_result: &mut Result<Box<dyn BufRead>, StreamError>,
+        gen_bit: GenBit,
+    ) -> bool {
+        match stream_result {
+            Ok(r) => self.parse_and_store(r, gen_bit),
+            Err(e) => self.store(gen_bit, Err(Error::Stream(e.clone()))),
+        }
     }
 }

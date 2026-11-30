@@ -42,9 +42,11 @@ fn main() -> anyhow::Result<()> {
     log::error!("LET'S RAVE");
 
     let mut loader = asset::Loader::new()?;
-    loader.load::<u32>("mesh/null");
+    let asset = loader.load::<u32>("mesh/null");
     loader.load::<u32>("mesh/null2");
     loader.load::<u32>("mesh/null3");
+
+    thread::sleep(Duration::from_millis(1500));
 
     let mut world = ecs::World::new();
     let e = world.spawn();

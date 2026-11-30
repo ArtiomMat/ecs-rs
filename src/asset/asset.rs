@@ -5,7 +5,7 @@ use std::{
 };
 
 use crate::{
-    asset::{loader::SharedLoader, parser::ParserError, storage::Storage, streamer::StreamerError},
+    asset::{loader::SharedLoader, parser::ParseError, storage::Storage, streamer::StreamError},
     mem::gen_bit_set::GenBit,
 };
 
@@ -14,9 +14,9 @@ pub enum LoadError {
     #[error("Still loading")]
     Loading,
     #[error("Failed to stream: {0}")]
-    Streamer(StreamerError),
+    Streamer(StreamError),
     #[error("Failed to parse: {0}")]
-    Parser(ParserError),
+    Parser(ParseError),
 }
 
 /// An asset is a wrapper for
@@ -31,8 +31,8 @@ where
 
 #[derive(Debug)]
 pub struct AnyAsset {
-    type_id: TypeId,
-    gen_bit: GenBit,
+    pub type_id: TypeId,
+    pub gen_bit: GenBit,
 }
 
 impl<T> Drop for Asset<T>

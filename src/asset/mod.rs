@@ -1,6 +1,6 @@
 pub use loader::Loader;
-pub use parser::{Parser, FailingParser, ParserError};
-pub use streamer::{Streamer, StreamerError};
+pub use parser::{Parser, FailingParser, ParseError};
+pub use streamer::{Streamer, StreamError};
 pub use asset::{Asset, LoadError};
 
 pub mod asset;

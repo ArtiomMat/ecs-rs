@@ -32,6 +32,16 @@ pub(super) struct SharedLoader {
 
 impl SharedLoader {
     /// Lets you do stuff with the storage in a closure as long as the lock is alive.
+    ///
+    /// Returns `None` if the storage does not exist yet. It must be added with [`Self::with_storage_mut`]
+    pub(super) fn with_any_storage_mut<R>(&self, type_id: TypeId, mut f: impl FnMut(&mut dyn AnyStorage) -> R) -> Option<R>
+    {
+        let mut storages = self.storages.lock().unwrap();
+        let type_erased: &mut dyn AnyStorage = &mut **storages.get_mut(&type_id)?;
+        Some(f(type_erased))
+    }
+
+    /// Lets you do stuff with the storage in a closure as long as the lock is alive.
     pub(super) fn with_storage_mut<T, R>(&self, mut f: impl FnMut(&mut Storage<T>) -> R) -> R
     where
         T: Send + Sync + 'static,
