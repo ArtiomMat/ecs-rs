@@ -2,6 +2,8 @@
 //!
 //! Designed for RAVE's purposes.
 
+use std::thread;
+
 use fern::{
     Dispatch,
     colors::{Color, ColoredLevelConfig},
@@ -32,8 +34,9 @@ fn formatter(
         let line = record.line().unwrap_or(1);
 
         out.finish(format_args!(
-            "[{} {}:{}] {}",
+            "[{}({}) {}:{}] {}",
             level,
+            thread::current().name().unwrap_or("?"),
             file,
             line,
             message

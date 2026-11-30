@@ -1,8 +1,11 @@
-use std::{io::BufRead, marker::PhantomData};
+use std::{io::BufRead};
 
-use crate::asset::parser::Parser;
+#[derive(thiserror::Error, Debug)]
+pub enum StreamerError {
+    #[error("Path '{0}' was not found")]
+    NotFound(String)
+}
 
-/// `Marker` is for the blanket function implementation, can be ignored.
-pub trait Streamer<Marker = ()> {
-    fn stream(&mut self, path: &String) -> Box<dyn BufRead>;
+pub trait Streamer: Send {
+    fn stream(&mut self, path: &String) -> Result<Box<dyn BufRead>, StreamerError>;
 }

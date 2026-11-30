@@ -1,30 +1,51 @@
 use std::{
     any::{Any, TypeId},
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
+    io,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering::Release},
-        mpsc::{Receiver, Sender, channel},
+        mpsc::{Sender, channel},
     },
     thread,
 };
 
-use crate::{
-    asset::{
-        asset::{AnyAsset, Asset},
-        storage::{AnyStorage, Storage},
-        worker::{self, WorkerJob},
-    },
-    mem::GenBit,
+use crate::asset::{
+    Streamer, asset::Asset, storage::{AnyStorage, Storage}, worker::{self, Worker, WorkerJob},
 };
+
+#[derive(thiserror::Error, Debug)]
+pub enum NewError {
+    #[error("Failed spawning a worker")]
+    WorkerSpawn(#[from] io::Error),
+}
 
 /// Part of [`Loader`] that is shared with all workers.
 ///
 /// Workers need to access all fields here to do their job.
 #[derive(Default)]
-pub struct SharedLoader {
-    worker_canceled: AtomicBool,
-    storages: Mutex<HashMap<TypeId, Box<dyn AnyStorage>>>,
+pub(super) struct SharedLoader {
+    pub worker_canceled: AtomicBool,
+    pub storages: Mutex<HashMap<TypeId, Box<dyn AnyStorage>>>,
+    pub streamers: Mutex<Vec<Box<dyn Streamer>>>,
+}
+
+impl SharedLoader {
+    /// Lets you do stuff with the storage in a closure as long as the lock is alive.
+    pub(super) fn with_storage_mut<T, R>(&self, mut f: impl FnMut(&mut Storage<T>) -> R) -> R
+    where
+        T: Send + Sync + 'static,
+    {
+        let type_id = TypeId::of::<T>();
+
+        let mut storages = self.storages.lock().unwrap();
+
+        let type_erased: &mut dyn Any = &mut **storages
+            .entry(type_id)
+            .or_insert(Box::new(Storage::<T>::new()));
+
+        f(type_erased.downcast_mut::<Storage<T>>().unwrap())
+    }
 }
 
 pub struct Loader {
@@ -51,21 +72,28 @@ impl Drop for Loader {
 }
 
 impl Loader {
-    pub fn new() -> Self {
+    pub fn new() -> Result<Self, NewError> {
         let (job_sender, job_receiver) = channel();
         let shared = Arc::new(SharedLoader::default());
-        let worker = thread::spawn({
-            let value = shared.clone();
-            move || worker::work(0, value.clone(), job_receiver)
-        });
-        Self {
+        let worker = thread::Builder::new().name(format!("lw")).spawn({
+            let shared = shared.clone();
+            move || {
+                Worker {
+                    id: 0,
+                    shared: shared.clone(),
+                    jobs: job_receiver,
+                }
+                .work()
+            }
+        })?;
+        Ok(Self {
             workers: vec![worker],
             shared,
             worker_jobs: job_sender,
-        }
+        })
     }
 
-    pub fn load<T>(&mut self, path: String) -> Asset<T>
+    pub fn load<T>(&mut self, path: impl Into<String>) -> Asset<T>
     where
         T: Send + Sync + 'static,
     {
@@ -76,7 +104,9 @@ impl Loader {
         //
         // Look into it later.
 
-        let (gen_bit, found) = self.with_storage_mut::<T, (GenBit, bool)>(|storage| {
+        let path: String = path.into();
+
+        let (gen_bit, found) = self.shared.with_storage_mut(|storage: &mut Storage<T>| {
             if let Some(gen_bit) = storage.find(&path) {
                 (gen_bit, true)
             } else {
@@ -86,8 +116,7 @@ impl Loader {
         let asset = Asset::new(gen_bit, &self.shared);
 
         if !found {
-            let jobs = self
-                .worker_jobs
+            self.worker_jobs
                 .send(WorkerJob::Load {
                     asset: asset.as_any(),
                     path,
@@ -96,21 +125,5 @@ impl Loader {
         }
 
         asset
-    }
-
-    /// Lets you do stuff with the storage in a closure as long as the lock is alive.
-    pub(super) fn with_storage_mut<T, R>(&mut self, mut f: impl FnMut(&mut Storage<T>) -> R) -> R
-    where
-        T: Send + Sync + 'static,
-    {
-        let type_id = TypeId::of::<T>();
-
-        let mut storages = self.shared.storages.lock().unwrap();
-
-        let type_erased: &mut dyn Any = &mut **storages
-            .entry(type_id)
-            .or_insert(Box::new(Storage::<T>::new()));
-
-        f(type_erased.downcast_mut::<Storage<T>>().unwrap())
     }
 }

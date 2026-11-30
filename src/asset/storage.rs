@@ -1,7 +1,6 @@
 use std::{
     any::Any,
     collections::HashMap,
-    mem::MaybeUninit,
     sync::{
         OnceLock,
         atomic::{AtomicU32, Ordering},
@@ -9,10 +8,7 @@ use std::{
 };
 
 use crate::{
-    asset::{
-        asset::Asset,
-        parser::{self, Parser},
-    },
+    asset::parser::{self, Parser},
     mem::{GenBit, GenBitSet},
 };
 
@@ -42,11 +38,12 @@ pub struct Storage<T> {
 
 pub trait AnyStorage: Any + Send + Sync {
     fn find(&self, path: &String) -> Option<GenBit>;
+    fn store(&self, path: &String) -> Option<GenBit>;
 }
 
 impl<T> Storage<T>
 where
-    T: 'static + Send + Sync,
+    T: Send + Sync + 'static,
 {
     pub fn new() -> Self {
         let mut slots = Vec::with_capacity(1);
@@ -115,13 +112,33 @@ where
         gen_bit
     }
 
+    pub fn store(&mut self, gen_bit: GenBit, result: Result<T, Error>) -> bool {
+        if self.get_slot(gen_bit).is_none() {
+            return false;
+        }
+        // SAFETY: We know it is valid
+        unsafe { self.store_unchecked(gen_bit) };
+        true
+    }
+
+    /// # Panics
+    /// If the slot is `None`.
+    ///
+    /// # Safety
+    /// Ensure that `get()` or `get_mut()` succeeded.
+    unsafe fn store_unchecked(&mut self, gen_bit: GenBit) {
+        // SAFETY: Guaranteed by caller that the index is valid
+        let slot = unsafe { self.slots.get_unchecked_mut(gen_bit.index() as usize) }.as_mut().unwrap();
+        slot.
+    }
+
     /// # Safety
     /// Ensure that `get()` or `get_mut()` succeeded.
     unsafe fn evict_unchecked(&mut self, gen_bit: GenBit) {
         // SAFETY: Guaranteed by caller that the index is valid
         let slot = unsafe { self.slots.get_unchecked_mut(gen_bit.index() as usize) };
 
-        let path = std::mem::take(&mut slot.as_mut().unwrap().path);
+        let path = std::mem::take(&mut slot.path);
         self.path_to_gen_bit.remove(&path);
 
         *slot = None;
@@ -130,7 +147,7 @@ where
 
 impl<T> AnyStorage for Storage<T>
 where
-    T: 'static + Send + Sync,
+    T: Send + Sync + 'static,
 {
     fn find(&self, path: &String) -> Option<GenBit> {
         self.find(path)

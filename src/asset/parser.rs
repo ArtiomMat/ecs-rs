@@ -1,10 +1,11 @@
-use std::{io::BufRead, marker::PhantomData};
+use std::{io::{self, BufRead}, marker::PhantomData};
 
 #[derive(thiserror::Error, Debug)]
 pub enum ParserError {
-    #[error("Invalid format")]
+    #[error("Invalid format: {0}")]
     InvalidFormat(String),
-
+    #[error("IO error: {0}")]
+    Reader(#[from] io::Error),
 }
 
 /// `Marker` is for the blanket function implementation, can be ignored.
@@ -29,6 +30,7 @@ pub trait Parser<Marker = ()>: Send + Sync {
 
 pub struct FailingParser<T>(PhantomData<fn() -> T>);
 
+/// Always fails with [`ParserError::InvalidFormat`]
 impl<T> FailingParser<T> {
     pub fn new() -> Self {
         Self(PhantomData)

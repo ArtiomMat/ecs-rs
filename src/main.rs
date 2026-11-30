@@ -1,3 +1,5 @@
+use std::{thread, time::Duration};
+
 mod ecs;
 mod asset;
 mod mem;
@@ -39,6 +41,11 @@ fn main() -> anyhow::Result<()> {
     core::log::apply_logger(log::Level::Info)?;
     log::error!("LET'S RAVE");
 
+    let mut loader = asset::Loader::new()?;
+    loader.load::<u32>("mesh/null");
+    loader.load::<u32>("mesh/null2");
+    loader.load::<u32>("mesh/null3");
+
     let mut world = ecs::World::new();
     let e = world.spawn();
     world.insert_component(e, Health(32.0))?;
@@ -55,6 +62,8 @@ fn main() -> anyhow::Result<()> {
     world.insert_global(Camera {x: 10});
 
     world.run_system(check_enemy_and_player).unwrap();
+
+    // thread::sleep(Duration::from_millis(1000));
 
     Ok(())
 }
