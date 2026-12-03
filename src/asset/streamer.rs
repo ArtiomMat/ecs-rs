@@ -7,5 +7,5 @@ pub enum StreamError {
 }
 
 pub trait Streamer: Send {
-    fn stream(&mut self, path: &String) -> Result<Box<dyn BufRead>, StreamError>;
+    fn stream(&self, path: &String) -> Result<Box<dyn BufRead>, StreamError>;
 }

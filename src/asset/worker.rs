@@ -62,7 +62,7 @@ impl Worker {
 
                 self.shared
                     .with_any_storage_mut(asset.type_id, |storage: &mut dyn AnyStorage| {
-                        storage.parse_and_store(&mut stream_result, asset.gen_bit);
+                        storage.parse_and_store(&mut stream_result, asset.bit);
                     });
 
                 log::info!("Parsed and stored: {}", path);
@@ -75,7 +75,7 @@ impl Worker {
         self.shared
             .with_any_storage_mut(asset.type_id, |storage: &mut dyn AnyStorage| {
                 storage
-                    .parse_and_store(&mut Err(StreamError::NotFound(path.clone())), asset.gen_bit);
+                    .parse_and_store(&mut Err(StreamError::NotFound(path.clone())), asset.bit);
             });
 
         log::warn!("Not found: {}", path);

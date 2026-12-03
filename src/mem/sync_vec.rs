@@ -5,6 +5,8 @@ use std::{
     sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering},
 };
 
+const FIRST_BLOCK_BYTES: usize = 256;
+
 /// The header is located right behind N entries of `*mut T`,
 /// each representing a block of `StableVec<T>`
 #[repr(C)]
@@ -63,40 +65,49 @@ pub struct SyncVec<T> {
     ///
     /// Calculating an index in it falls down to the `leading_zeroes` technique.
     blocks: [AtomicPtr<T>; 32],
-    // TODO: Change to len, with the same leading_zeroes technique we can determind blocks_n easily.
-    //       len allows us more fine grained control over panics and bounds checks.
-    /// Only  `blocks[0..blocks_n]` are considered valid.
-    blocks_n: AtomicUsize,
+    /// Capacity and block count(`blocks_n`) can be derived directly from it.
+    ///
+    /// Capacity is the block `len` lands on rounded to the block's size.
+    /// Block count is just derived by `leading_zeroes` the `len`.
+    ///
+    /// Invariant: Only  `blocks[0..blocks_n]` are considered valid.
+    len: AtomicUsize,
 }
-
-impl<T> Drop for SyncVec<T> {
-    fn drop(&mut self) {
-        let blocks_n = self.blocks_n.swap(0, Ordering::SeqCst);
-
-        for i in 0..blocks_n {
-            let block = self.blocks[i].load(Ordering::Acquire);
-            // TODO: SAFETY doc, the block is in range according to the blocks_n invariant.
-            unsafe { alloc::dealloc(block as *mut u8, Layout::array::<T>(1 << i).unwrap()) };
-        }
-    }
-}
+//
+// impl<T> Drop for SyncVec<T> {
+//     fn drop(&mut self) {
+//         let blocks_n = self.blocks_n.swap(0, Ordering::SeqCst);
+//
+//         for i in 0..blocks_n {
+//             let block = self.blocks[i].load(Ordering::Acquire);
+//             // TODO: SAFETY doc, the block is in range according to the blocks_n invariant.
+//             unsafe { alloc::dealloc(block as *mut u8, Layout::array::<T>(1 << i).unwrap()) };
+//         }
+//     }
+// }
 
 impl<T> SyncVec<T>
 where
     T: Sized,
 {
-    pub fn new() {}
+    pub fn new() -> Self {
+        Self {
+            _marker: PhantomData,
+            blocks: [const { AtomicPtr::new(null_mut()) }; 32],
+            len: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn new_extended(addend: usize, default_value: T) -> Self {
+        todo!()
+    }
 
     pub fn get(&self, index: usize) -> &T {
         todo!()
         // self.
     }
 
-    pub fn update<R>(&self, index: usize, f: impl FnOnce(&mut T) -> R) -> R {
+    pub fn extend(&self, addend: usize, default_value: T) {
         todo!()
-    }
-
-    pub fn grow(&self, addend: usize, initial_value: T) -> bool {
-
     }
 }

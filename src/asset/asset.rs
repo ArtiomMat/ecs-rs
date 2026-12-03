@@ -25,14 +25,14 @@ where
     T: Send + Sync + 'static,
 {
     _phantom: PhantomData<fn() -> T>,
-    gen_bit: GenBit,
+    bit: usize,
     shared: sync::Weak<SharedLoader>,
 }
 
 #[derive(Debug)]
 pub struct AnyAsset {
     pub type_id: TypeId,
-    pub gen_bit: GenBit,
+    pub bit: usize,
 }
 
 impl<T> Drop for Asset<T>
@@ -42,7 +42,7 @@ where
     fn drop(&mut self) {
         if let Some(shared) = self.shared.upgrade() {
             shared.with_storage_mut(|storage: &mut Storage<T>| {
-                storage.deref(self.gen_bit);
+                storage.deref(self.bit);
             });
         }
     }
@@ -52,10 +52,10 @@ impl<T> Asset<T>
 where
     T: Send + Sync + 'static,
 {
-    pub(super) fn new(gen_bit: GenBit, shared: &Arc<SharedLoader>) -> Self {
+    pub(super) fn new(bit: usize, shared: &Arc<SharedLoader>) -> Self {
         Self {
             _phantom: PhantomData,
-            gen_bit,
+            bit,
             shared: Arc::downgrade(shared),
         }
     }
@@ -68,7 +68,7 @@ where
     pub fn as_any(&self) -> AnyAsset {
         AnyAsset {
             type_id: TypeId::of::<T>(),
-            gen_bit: self.gen_bit,
+            bit: self.bit,
         }
     }
 }
