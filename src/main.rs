@@ -1,7 +1,7 @@
 use std::{thread, time::Duration};
 
 mod ecs;
-mod asset;
+// mod asset;
 mod mem;
 mod core;
 
@@ -41,12 +41,12 @@ fn main() -> anyhow::Result<()> {
     core::log::apply_logger(log::Level::Info)?;
     log::error!("LET'S RAVE");
 
-    let mut loader = asset::Loader::new()?;
-    let asset = loader.load::<u32>("mesh/null");
-    loader.load::<u32>("mesh/null2");
-    loader.load::<u32>("mesh/null3");
-
-    thread::sleep(Duration::from_millis(1500));
+//     let mut loader = asset::Loader::new()?;
+//     let asset = loader.load::<u32>("mesh/null");
+//     loader.load::<u32>("mesh/null2");
+//     loader.load::<u32>("mesh/null3");
+//
+//     thread::sleep(Duration::from_millis(1500));
 
     let mut world = ecs::World::new();
     let e = world.spawn();

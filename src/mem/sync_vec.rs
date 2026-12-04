@@ -1,53 +1,12 @@
 use std::{
     alloc::{self, Layout},
     marker::PhantomData,
-    ptr::null_mut,
-    sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering},
+    ops::Index,
+    ptr::{self, null_mut},
+    sync::atomic::{AtomicPtr, AtomicUsize, Ordering},
 };
 
-const FIRST_BLOCK_BYTES: usize = 256;
-
-/// The header is located right behind N entries of `*mut T`,
-/// each representing a block of `StableVec<T>`
-#[repr(C)]
-struct Header<T>
-where
-    T: Sized,
-{
-    blocks_n: usize,
-    // After this there is a `[*mut T; blocks_n]`
-    _marker: PhantomData<T>,
-}
-
-impl<T> Header<T>
-where
-    T: Sized,
-{
-    pub fn layout(blocks_n: usize) -> Layout {
-        // This is the blocks part that comes after the header
-        let blocks_layout = Layout::array::<*mut T>(blocks_n).unwrap();
-        // We already have padding in the form of `_marker`.
-        Layout::new::<Self>().extend_packed(blocks_layout).unwrap()
-    }
-
-    /// # Safety
-    /// The header actually needs to get an adequate size.
-    pub unsafe fn blocks(&self) -> *const *mut T {
-        // SAFETY:
-        // `add(1)` puts us right after the header where the blocks should be.
-        // This is safe as long as the caller guarantees an adquate size.
-        (unsafe { (self as *const Header<T>).add(1) }) as *const *mut T
-    }
-
-    /// # Safety
-    /// The header actually needs to get an adequate size.
-    pub unsafe fn blocks_mut(&mut self) -> *mut *mut T {
-        // SAFETY:
-        // `add(1)` puts us right after the header where the blocks should be.
-        // This is safe as long as the caller guarantees an adquate size.
-        (unsafe { (self as *mut Header<T>).add(1) }) as *mut *mut T
-    }
-}
+use crate::mem::AtomicU32x2;
 
 /// A very dumbed down variant of `Vec<T>` that is growable through
 /// an immutable reference.
@@ -58,20 +17,24 @@ where
 ///
 /// # Limitations
 /// - `T` must be `Sized`, the usefulness of this type depends on it.
-pub struct SyncVec<T> {
+pub struct SyncVec<T>
+where
+    T: Sized,
+{
     _marker: PhantomData<T>,
     /// Each index `i` holds a pointer to buffers of `1 << i` slots for `T`.
     /// By `i=32` we are reaching into gigabytes, more than enough for us.
     ///
     /// Calculating an index in it falls down to the `leading_zeroes` technique.
     blocks: [AtomicPtr<T>; 32],
+    /// Must either stay the same or grow.
+    /// Only `blocks[0..blocks_n]` are considered valid.
+    ///
     /// Capacity and block count(`blocks_n`) can be derived directly from it.
     ///
     /// Capacity is the block `len` lands on rounded to the block's size.
     /// Block count is just derived by `leading_zeroes` the `len`.
-    ///
-    /// Invariant: Only  `blocks[0..blocks_n]` are considered valid.
-    len: AtomicUsize,
+    len_with_res: AtomicU32x2,
 }
 //
 // impl<T> Drop for SyncVec<T> {
@@ -90,24 +53,207 @@ impl<T> SyncVec<T>
 where
     T: Sized,
 {
+    /// Returns the size of the block at `i`
+    fn block_len(i: usize) -> usize {
+        1 << i
+    }
+
+    /// For an index of an item `i` returns the index of the block it resides in.
+    fn block_index_at(i: usize) -> usize {
+        (size_of_val(&i) * 8 - 1) - ((i + 1).leading_zeros() as usize)
+    }
+
+    fn offset_in_block(i: usize) -> usize {
+        // TODO: How the fuck does this even work?
+        let j = i + 1;
+        let mut m = j;
+        for shift in 0..(size_of_val(&i) * 8) {
+            m |= m >> shift;
+        }
+        let p = m - (m >> 1);
+        j - p
+    }
+
+    fn blocks_for(len: usize) -> usize {
+        if len < 1 {
+            return 0;
+        }
+
+        Self::offset_in_block(len - 1)
+    }
+
+    fn capacity_for(len: usize) -> usize {
+        let blocks_n = Self::blocks_for(len);
+
+        // Capacity is just `blocks_n` LSB's
+        let mut capacity = 0;
+        for shift in 0..blocks_n {
+            capacity = 1 << shift;
+        }
+
+        capacity
+    }
+
     pub fn new() -> Self {
         Self {
             _marker: PhantomData,
             blocks: [const { AtomicPtr::new(null_mut()) }; 32],
-            len: AtomicUsize::new(0),
+            len_with_res: AtomicU32x2::new([0, 0]),
         }
+    }
+
+    /// Returns the length
+    pub fn len(&self) -> usize {
+        self.len_with_res.load(Ordering::Relaxed)[0] as usize
+    }
+
+    pub fn capacity(&self) -> usize {
+        Self::capacity_for(self.len())
     }
 
     pub fn new_extended(addend: usize, default_value: T) -> Self {
         todo!()
     }
 
-    pub fn get(&self, index: usize) -> &T {
-        todo!()
-        // self.
+    pub fn get(&self, i: usize) -> Option<&T> {
+        if i >= self.len() {
+            return None;
+        }
+        std::sync::atomic::fence(Ordering::Acquire);
+
+        // SAFETY: Any index within `len` is initialized
+        unsafe { Some(self.get_unchecked(i)) }
     }
 
-    pub fn extend(&self, addend: usize, default_value: T) {
-        todo!()
+    /// # Safety
+    /// - `i` must be in an allocated block index.
+    /// - `i` must be in an initialized item index.
+    pub unsafe fn get_unchecked(&self, i: usize) -> &T {
+        let block_i = Self::block_index_at(i);
+        let block_ptr = self.blocks[block_i].load(Ordering::Relaxed);
+        let block_offset = Self::offset_in_block(i);
+
+        // SAFETY: Guaranteed to be non-null by caller.
+        unsafe { block_ptr.add(block_offset).as_ref_unchecked() }
+    }
+
+    /// If the new length is less than the current length we treat it
+    /// the same as passing the current length.
+    ///
+    /// Returns the new length upon success. Otherwise if at some
+    /// point another thread conflicted with our attempt in such a
+    /// way that there is no sane way to resolve it we return the
+    /// actual length that thread did.
+    ///
+    /// This is best used when only one master thread actually does
+    /// the resizing, and others are readers.
+    pub fn extend_with(&self, new_len: usize, mut create_item: impl FnMut() -> T) -> Result<usize, usize> {
+        let old_len_with_res = self.len_with_res.load(Ordering::Acquire);
+        let old_len = old_len_with_res[0] as usize;
+
+        if new_len <= old_len {
+            return Ok(new_len);
+        }
+
+        let old_blocks_n = Self::blocks_for(old_len);
+        let new_blocks_n = Self::blocks_for(new_len);
+        debug_assert!(new_blocks_n > old_blocks_n);
+
+        // Allocate new blocks if needed
+        for i in old_blocks_n..new_blocks_n {
+            let layout = Layout::array::<T>(Self::block_len(i)).unwrap();
+            // SAFETY: T is Sized
+            let new_block = unsafe { alloc::alloc(layout) };
+            assert!(!new_block.is_null(), "Allocated");
+
+            let result = self.blocks[i].compare_exchange(
+                ptr::null_mut(),
+                new_block as *mut T,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+            if result.is_err() {
+                // SAFETY: We failed so we still own the data, and it's not null.
+                unsafe { alloc::dealloc(new_block, layout) };
+            }
+        }
+
+        // TODO: Think about this again... Maybe we should only have a flag
+        //       in the MSB that says that length is being modified.
+
+        // Set reserved part to new_len, leave length part as is
+        // Singaling that we have unique ownership over old_len..new_len
+        self.len_with_res
+            .compare_exchange(
+                old_len_with_res,
+                [old_len as u32, new_len as u32],
+                Ordering::AcqRel,
+                Ordering::Release,
+            )
+            .map_err(|e| e[0] as usize)?;
+
+        for i in old_len..new_len {
+            let block_i = Self::block_index_at(i);
+            let block_ptr = self.blocks[block_i].load(Ordering::Relaxed);
+            assert!(!block_ptr.is_null(), "Allocated");
+
+            // SAFETY:
+            // - Earlier we did a compare and exchange and failed if it failed, meaning any
+            //   other thread that tried to too will fail. This gives us a guarantee that only
+            //   we reached a point that we can dereference `i`.
+            // - The pointer has been asserted to be non-null.
+            // - No one will be able to access it as we modify it because we didn't set the
+            let item_slot = unsafe { block_ptr.add(Self::offset_in_block(i)).as_mut_unchecked() };
+
+            *item_slot = create_item();
+        }
+
+        // TODO: Are these fences correct?
+        // After writing all the new items
+        std::sync::atomic::fence(Ordering::Release);
+
+        self.len_with_res
+            .compare_exchange(
+                [old_len as u32, new_len as u32],
+                [new_len as u32, new_len as u32],
+                Ordering::AcqRel,
+                Ordering::Release,
+            )
+            .map_err(|e| e[0] as usize)?;
+
+        Ok(new_len)
+    }
+}
+
+impl<T> Index<usize> for SyncVec<T> {
+    type Output = T;
+
+    fn index(&self, index: usize) -> &Self::Output {
+        self.get(index).unwrap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn item_index_to_block_index() {
+        assert_eq!(SyncVec::<u32>::block_index_at(0), 0);
+        assert_eq!(SyncVec::<u32>::block_index_at(1), 1);
+        assert_eq!(SyncVec::<u32>::block_index_at(2), 1);
+        assert_eq!(SyncVec::<u32>::block_index_at(3), 2);
+        assert_eq!(SyncVec::<u32>::block_index_at(4), 2);
+        assert_eq!(SyncVec::<u32>::block_index_at(5), 2);
+    }
+
+    #[test]
+    fn item_index_to_index_in_block() {
+        assert_eq!(SyncVec::<u32>::offset_in_block(0), 0);
+        assert_eq!(SyncVec::<u32>::offset_in_block(1), 0);
+        assert_eq!(SyncVec::<u32>::offset_in_block(2), 1);
+        assert_eq!(SyncVec::<u32>::offset_in_block(3), 0);
+        assert_eq!(SyncVec::<u32>::offset_in_block(4), 1);
+        assert_eq!(SyncVec::<u32>::offset_in_block(5), 2);
     }
 }
