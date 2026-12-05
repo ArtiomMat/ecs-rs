@@ -28,4 +28,8 @@ impl AtomicU32x2 {
             Err(x) => Err(Self::from_u64(x)),
         }
     }
+
+    pub fn swap(&self, x: Type, order: Ordering) -> Type {
+        Self::from_u64(self.0.swap(Self::to_u64(x), order))
+    }
 }

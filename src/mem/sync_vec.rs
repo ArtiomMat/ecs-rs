@@ -36,18 +36,27 @@ where
     /// Block count is just derived by `leading_zeroes` the `len`.
     len_with_res: AtomicU32x2,
 }
-//
-// impl<T> Drop for SyncVec<T> {
-//     fn drop(&mut self) {
-//         let blocks_n = self.blocks_n.swap(0, Ordering::SeqCst);
-//
-//         for i in 0..blocks_n {
-//             let block = self.blocks[i].load(Ordering::Acquire);
-//             // TODO: SAFETY doc, the block is in range according to the blocks_n invariant.
-//             unsafe { alloc::dealloc(block as *mut u8, Layout::array::<T>(1 << i).unwrap()) };
-//         }
-//     }
-// }
+
+impl<T> Drop for SyncVec<T> {
+    fn drop(&mut self) {
+        // Usually to share SyncVec an Arc is needed, the last thread will free
+        // it, and so there is no way any other thread is performing any operations on SyncVec.
+
+        let len_with_res = self.len_with_res.swap([0, 0], Ordering::SeqCst);
+        let blocks_n = Self::blocks_for(len_with_res[1] as usize);
+
+        for i in 0..len_with_res[0] {
+            // SAFETY: All indices within the length part have been initialized.
+            unsafe { self.get_ptr_unchecked(i as usize).drop_in_place() };
+        }
+
+        for i in 0..blocks_n {
+            let block = self.blocks[i].load(Ordering::Acquire);
+            // TODO: SAFETY doc, the block is in range according to the blocks_n invariant.
+            unsafe { alloc::dealloc(block as *mut u8, Layout::array::<T>(1 << i).unwrap()) };
+        }
+    }
+}
 
 impl<T> SyncVec<T>
 where
@@ -79,7 +88,7 @@ where
             return 0;
         }
 
-        Self::offset_in_block(len - 1)
+        Self::block_index_at(len - 1) + 1
     }
 
     fn capacity_for(len: usize) -> usize {
@@ -115,6 +124,7 @@ where
         todo!()
     }
 
+    /// Returns a reference to an item at `i`. Or if the index is out of bounds `None`.
     pub fn get(&self, i: usize) -> Option<&T> {
         if i >= self.len() {
             return None;
@@ -125,16 +135,29 @@ where
         unsafe { Some(self.get_unchecked(i)) }
     }
 
+    /// Returns a reference to an item at `i`.
+    ///
     /// # Safety
     /// - `i` must be in an allocated block index.
     /// - `i` must be in an initialized item index.
     pub unsafe fn get_unchecked(&self, i: usize) -> &T {
+        // SAFETY: Safety is guaranteed by caller.
+        unsafe { self.get_ptr_unchecked(i).as_ref_unchecked() }
+    }
+
+    /// Returns a pointer to an item at `i`.
+    ///
+    /// # Safety
+    /// - `i` must be in an allocated block index.
+    ///
+    /// Ensure that when actually turning it into a reference it it's an initialized index.
+    pub unsafe fn get_ptr_unchecked(&self, i: usize) -> *mut T {
         let block_i = Self::block_index_at(i);
         let block_ptr = self.blocks[block_i].load(Ordering::Relaxed);
         let block_offset = Self::offset_in_block(i);
 
         // SAFETY: Guaranteed to be non-null by caller.
-        unsafe { block_ptr.add(block_offset).as_ref_unchecked() }
+        unsafe { block_ptr.add(block_offset) }
     }
 
     /// If the new length is less than the current length we treat it
@@ -147,7 +170,11 @@ where
     ///
     /// This is best used when only one master thread actually does
     /// the resizing, and others are readers.
-    pub fn extend_with(&self, new_len: usize, mut create_item: impl FnMut() -> T) -> Result<usize, usize> {
+    pub fn extend_with(
+        &self,
+        new_len: usize,
+        mut create_item: impl FnMut() -> T,
+    ) -> Result<usize, usize> {
         let old_len_with_res = self.len_with_res.load(Ordering::Acquire);
         let old_len = old_len_with_res[0] as usize;
 
@@ -178,9 +205,6 @@ where
             }
         }
 
-        // TODO: Think about this again... Maybe we should only have a flag
-        //       in the MSB that says that length is being modified.
-
         // Set reserved part to new_len, leave length part as is
         // Singaling that we have unique ownership over old_len..new_len
         self.len_with_res
@@ -188,9 +212,9 @@ where
                 old_len_with_res,
                 [old_len as u32, new_len as u32],
                 Ordering::AcqRel,
-                Ordering::Release,
+                Ordering::Acquire,
             )
-            .map_err(|e| e[0] as usize)?;
+            .map_err(|e| e[1] as usize)?;
 
         for i in old_len..new_len {
             let block_i = Self::block_index_at(i);
@@ -217,7 +241,7 @@ where
                 [old_len as u32, new_len as u32],
                 [new_len as u32, new_len as u32],
                 Ordering::AcqRel,
-                Ordering::Release,
+                Ordering::Acquire,
             )
             .map_err(|e| e[0] as usize)?;
 
@@ -235,6 +259,8 @@ impl<T> Index<usize> for SyncVec<T> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::RwLock;
+
     use super::*;
 
     #[test]
@@ -245,6 +271,9 @@ mod tests {
         assert_eq!(SyncVec::<u32>::block_index_at(3), 2);
         assert_eq!(SyncVec::<u32>::block_index_at(4), 2);
         assert_eq!(SyncVec::<u32>::block_index_at(5), 2);
+        assert_eq!(SyncVec::<u32>::block_index_at(6), 2);
+        assert_eq!(SyncVec::<u32>::block_index_at(7), 3);
+        assert_eq!(SyncVec::<u32>::block_index_at(62), 5);
     }
 
     #[test]
@@ -255,5 +284,26 @@ mod tests {
         assert_eq!(SyncVec::<u32>::offset_in_block(3), 0);
         assert_eq!(SyncVec::<u32>::offset_in_block(4), 1);
         assert_eq!(SyncVec::<u32>::offset_in_block(5), 2);
+    }
+
+    #[test]
+    fn single_thread_sanity() {
+        let vec = SyncVec::<RwLock<String>>::new();
+        let mut i = 0;
+        vec.extend_with(100, || {
+            let s = RwLock::new(format!("Hello{}", i));
+            i += 1;
+            s
+        })
+        .unwrap();
+
+        assert_eq!(*vec.get(0).unwrap().read().unwrap(), "Hello0");
+        assert_eq!(*vec.get(23).unwrap().read().unwrap(), "Hello23");
+        assert_eq!(*vec.get(25).unwrap().read().unwrap(), "Hello25");
+        assert_eq!(*vec.get(63).unwrap().read().unwrap(), "Hello63");
+        assert_eq!(*vec.get(99).unwrap().read().unwrap(), "Hello99");
+        assert!(vec.get(100).is_none());
+        assert!(vec.get(101).is_none());
+        assert!(vec.get(102).is_none());
     }
 }
