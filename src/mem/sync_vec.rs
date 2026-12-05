@@ -120,10 +120,6 @@ where
         Self::capacity_for(self.len())
     }
 
-    pub fn new_extended(addend: usize, default_value: T) -> Self {
-        todo!()
-    }
-
     /// Returns a reference to an item at `i`. Or if the index is out of bounds `None`.
     pub fn get(&self, i: usize) -> Option<&T> {
         if i >= self.len() {
@@ -161,15 +157,16 @@ where
     }
 
     /// If the new length is less than the current length we treat it
-    /// the same as passing the current length.
+    /// the same as passing the current length(no-op).
     ///
     /// Returns the new length upon success. Otherwise if at some
-    /// point another thread conflicted with our attempt in such a
-    /// way that there is no sane way to resolve it we return the
-    /// actual length that thread did.
+    /// point another thread conflicted with our attempt such that
+    /// there is no sane way to resolve it we return the length that
+    /// thread reserved.
     ///
-    /// This is best used when only one master thread actually does
-    /// the resizing, and others are readers.
+    /// Recommended usage is one master thread does the resizing,
+    /// and others are readers, because failure can be expensive on
+    /// the thread that loses in a conflict.
     pub fn extend_with(
         &self,
         new_len: usize,
@@ -184,7 +181,7 @@ where
 
         let old_blocks_n = Self::blocks_for(old_len);
         let new_blocks_n = Self::blocks_for(new_len);
-        debug_assert!(new_blocks_n > old_blocks_n);
+        debug_assert!(new_blocks_n >= old_blocks_n);
 
         // Allocate new blocks if needed
         for i in old_blocks_n..new_blocks_n {
@@ -227,9 +224,10 @@ where
             //   we reached a point that we can dereference `i`.
             // - The pointer has been asserted to be non-null.
             // - No one will be able to access it as we modify it because we didn't set the
-            let item_slot = unsafe { block_ptr.add(Self::offset_in_block(i)).as_mut_unchecked() };
+            let item_slot = unsafe { block_ptr.add(Self::offset_in_block(i)) };
 
-            *item_slot = create_item();
+            // SAFETY: As established earilier, memory here is reserved, and uninitialized.
+            unsafe { item_slot.write(create_item()) };
         }
 
         // TODO: Are these fences correct?
@@ -287,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn single_thread_sanity() {
+    fn single_thread_extend_sanity() {
         let vec = SyncVec::<RwLock<String>>::new();
         let mut i = 0;
         vec.extend_with(100, || {
@@ -305,5 +303,53 @@ mod tests {
         assert!(vec.get(100).is_none());
         assert!(vec.get(101).is_none());
         assert!(vec.get(102).is_none());
+    }
+
+    #[test]
+    fn single_thread_extend_many_times() {
+        let vec = SyncVec::<RwLock<String>>::new();
+        let mut i = 0;
+        vec.extend_with(53, || {
+            let s = RwLock::new(format!("Hello{}", i));
+            i += 1;
+            s
+        })
+        .unwrap();
+        vec.extend_with(100, || {
+            let s = RwLock::new(format!("Hello{}", i));
+            i += 1;
+            s
+        })
+        .unwrap();
+        vec.extend_with(103, || {
+            let s = RwLock::new(format!("Hello{}", i));
+            i += 1;
+            s
+        })
+        .unwrap();
+        vec.extend_with(110, || {
+            let s = RwLock::new(format!("Hello{}", i));
+            i += 1;
+            s
+        })
+        .unwrap();
+        vec.extend_with(300, || {
+            let s = RwLock::new(format!("Hello{}", i));
+            i += 1;
+            s
+        })
+        .unwrap();
+
+        assert_eq!(*vec.get(0).unwrap().read().unwrap(), "Hello0");
+        assert_eq!(*vec.get(23).unwrap().read().unwrap(), "Hello23");
+        assert_eq!(*vec.get(25).unwrap().read().unwrap(), "Hello25");
+        assert_eq!(*vec.get(63).unwrap().read().unwrap(), "Hello63");
+        assert_eq!(*vec.get(99).unwrap().read().unwrap(), "Hello99");
+        assert_eq!(*vec.get(102).unwrap().read().unwrap(), "Hello102");
+        assert_eq!(*vec.get(203).unwrap().read().unwrap(), "Hello203");
+        assert_eq!(*vec.get(288).unwrap().read().unwrap(), "Hello288");
+        assert!(vec.get(500).is_none());
+        assert!(vec.get(301).is_none());
+        assert!(vec.get(300).is_none());
     }
 }
