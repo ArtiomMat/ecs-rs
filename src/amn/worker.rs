@@ -4,7 +4,7 @@ use std::sync::{
     mpsc::{Receiver, RecvError},
 };
 
-use crate::asset::{
+use crate::amn::{
     StreamError,
     asset::AnyAsset,
     loader::SharedLoader,
@@ -54,26 +54,24 @@ impl Worker {
     }
 
     pub fn load(&mut self, asset: AnyAsset, path: String) -> Result {
-        log::info!("Loading: {}", path);
+        log::debug!("Loading: {}", path);
         {
             let mut streamers = self.shared.streamers.lock().expect("TODO");
             for streamer in streamers.iter_mut() {
                 let mut stream_result = streamer.stream(&path);
 
                 self.shared
-                    .with_any_storage_mut(asset.type_id, |storage: &mut dyn AnyStorage| {
+                    .with_any_storage(asset.type_id, |storage: &dyn AnyStorage| {
                         storage.parse_and_store(&mut stream_result, asset.bit);
                     });
 
-                log::info!("Parsed and stored: {}", path);
-
-                return Ok(()); // TODO: Currently the first streamer is the absolute result.
+                return Ok(()); // TODO: Currently the first streamer is the absolute result even on failure.
             }
         }
 
         // Found nothing.
         self.shared
-            .with_any_storage_mut(asset.type_id, |storage: &mut dyn AnyStorage| {
+            .with_any_storage(asset.type_id, |storage: &dyn AnyStorage| {
                 storage
                     .parse_and_store(&mut Err(StreamError::NotFound(path.clone())), asset.bit);
             });

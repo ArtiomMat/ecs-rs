@@ -10,8 +10,11 @@ use std::{
     thread,
 };
 
-use crate::asset::{
-    Streamer, asset::Asset, storage::{AnyStorage, Storage}, worker::{self, Worker, WorkerJob},
+use crate::amn::{
+    Streamer,
+    asset::Asset,
+    storage::{AnyStorage, Storage},
+    worker::{self, Worker, WorkerJob},
 };
 
 #[derive(thiserror::Error, Debug)]
@@ -26,23 +29,13 @@ pub enum NewError {
 #[derive(Default)]
 pub(super) struct SharedLoader {
     pub worker_canceled: AtomicBool,
-    pub storages: Mutex<HashMap<TypeId, Box<dyn AnyStorage>>>,
+    pub storages: Mutex<HashMap<TypeId, Arc<dyn AnyStorage>>>,
     pub streamers: Mutex<Vec<Box<dyn Streamer>>>,
 }
 
 impl SharedLoader {
-    /// Lets you do stuff with the storage in a closure as long as the lock is alive.
-    ///
-    /// Returns `None` if the storage does not exist yet. It must be added with [`Self::with_storage_mut`]
-    pub(super) fn with_any_storage_mut<R>(&self, type_id: TypeId, mut f: impl FnMut(&mut dyn AnyStorage) -> R) -> Option<R>
-    {
-        let mut storages = self.storages.lock().unwrap();
-        let type_erased: &mut dyn AnyStorage = &mut **storages.get_mut(&type_id)?;
-        Some(f(type_erased))
-    }
-
-    /// Lets you do stuff with the storage in a closure as long as the lock is alive.
-    pub(super) fn with_storage_mut<T, R>(&self, mut f: impl FnMut(&mut Storage<T>) -> R) -> R
+    /// Returns the storage.
+    pub(super) fn storage<T>(&self) -> Arc<Storage<T>>
     where
         T: Send + Sync + 'static,
     {
@@ -50,11 +43,43 @@ impl SharedLoader {
 
         let mut storages = self.storages.lock().unwrap();
 
-        let type_erased: &mut dyn Any = &mut **storages
+        let any_storage = storages
             .entry(type_id)
-            .or_insert(Box::new(Storage::<T>::new()));
+            .or_insert(Arc::new(Storage::<T>::new())).clone();
 
-        f(type_erased.downcast_mut::<Storage<T>>().unwrap())
+        any_storage
+            .as_any_arc()
+            .downcast::<Storage<T>>()
+            .unwrap()
+    }
+
+    /// Lets you do stuff with the storage in a closure as long as the lock is alive.
+    ///
+    /// Returns `None` if the storage does not exist yet. It must be added by calling [`Self::storage`]
+    pub(super) fn with_any_storage<R>(
+        &self,
+        type_id: TypeId,
+        mut f: impl FnMut(&dyn AnyStorage) -> R,
+    ) -> Option<R> {
+        let storages = self.storages.lock().unwrap();
+        let type_erased: &dyn AnyStorage = &**storages.get(&type_id)?;
+        Some(f(type_erased))
+    }
+
+    /// Lets you do stuff with the storage in a closure as long as the lock is alive.
+    pub(super) fn with_storage<T, R>(&self, mut f: impl FnMut(&Storage<T>) -> R) -> R
+    where
+        T: Send + Sync + 'static,
+    {
+        let type_id = TypeId::of::<T>();
+
+        let mut storages = self.storages.lock().unwrap();
+
+        let type_erased: &dyn Any = &**storages
+            .entry(type_id)
+            .or_insert(Arc::new(Storage::<T>::new()));
+
+        f(type_erased.downcast_ref::<Storage<T>>().unwrap())
     }
 }
 
@@ -116,14 +141,16 @@ impl Loader {
 
         let path: String = path.into();
 
-        let (gen_bit, found) = self.shared.with_storage_mut(|storage: &mut Storage<T>| {
+        let storage = self.shared.storage::<T>();
+
+        let (gen_bit, found) = {
             if let Some(gen_bit) = storage.find(&path) {
                 (gen_bit, true)
             } else {
                 (storage.acquire(path.clone()), false)
             }
-        });
-        let asset = Asset::new(gen_bit, &self.shared);
+        };
+        let asset = Asset::new(gen_bit, &storage);
 
         if !found {
             self.worker_jobs

@@ -1,11 +1,17 @@
 use std::{io::{self, BufRead}, marker::PhantomData};
 
-#[derive(thiserror::Error, Debug)]
+#[derive(thiserror::Error, Debug, Clone)]
 pub enum ParseError {
     #[error("Invalid format: {0}")]
     InvalidFormat(String),
     #[error("IO error: {0}")]
-    Reader(#[from] io::Error),
+    Reader(io::ErrorKind),
+}
+
+impl Into<ParseError> for io::Error {
+    fn into(self) -> ParseError {
+        ParseError::Reader(self.kind())
+    }
 }
 
 /// `Marker` is for the blanket function implementation, can be ignored.

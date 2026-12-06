@@ -1,60 +1,50 @@
 use std::{
-    any::Any, cell::UnsafeCell, collections::HashMap, io::BufRead, sync::{
-        Mutex, OnceLock, atomic::{AtomicU32, Ordering},
+    any::Any,
+    collections::HashMap,
+    io::BufRead,
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicU32, Ordering},
     },
 };
 
 use crate::{
-    asset::{
-        ParseError, StreamError,
+    amn::{
+        StreamError,
+        asset::Error,
         parser::{self, Parser},
     },
-    mem::{BitSet, GenBit, GenBitSet, sync_vec::SyncVec},
+    mem::{BitSet, SyncUnsafeCell, sync_vec::SyncVec},
 };
-
-#[derive(thiserror::Error, Debug)]
-pub enum Error {
-    #[error("Failed to stream")]
-    Stream(StreamError),
-    #[error("Failed to parse")]
-    Parse(ParseError),
-}
 
 pub struct Slot<T> {
     /// When uninitialized is in loading state.
-    state: OnceLock<Result<T, Error>>,
+    pub state: OnceLock<Result<T, Error>>,
     refs: AtomicU32,
     path: String,
 }
 
-#[derive(Default)]
-struct SyncUnsafeCell<T>(UnsafeCell<T>);
-
-unsafe impl<T> Sync for SyncUnsafeCell<T> where T: Sync {}
-
-impl<T> SyncUnsafeCell<T> {
-    pub unsafe fn get(&self) -> &T {
-        unsafe { self.0.get().as_ref_unchecked() }
-    }
-
-    pub unsafe fn get_mut(&self) -> &mut T {
-        unsafe { self.0.get().as_mut_unchecked() }
-    }
-
-    pub fn get_ptr(&self) -> *mut T {
-        self.0.get()
-    }
-}
-
-type UnsafeSlot<T> = SyncUnsafeCell<Option<Slot<T>>>;
+pub type UnsafeSlot<T> = SyncUnsafeCell<Option<Slot<T>>>;
 
 pub struct Storage<T> {
     /// Validity bitset of each slot.
     /// Not generational because it's impossible to have stale asset handles due to ref-counting.
     bitset: Mutex<BitSet>,
     /// Each bit index in [`Self::bitset`] refers to an index here.
+    ///
+    /// [`SyncVec`] only gives `&T` so [`UnsafeSlot`] gives us interior mutability.
+    /// We require mutability for eviction, to reset a 0-refrence slot to `None`.
+    ///
+    /// Due to use of [`UnsafeSlot`] we need to ensure the following **VITAL** invariants hold:
+    /// - The refcount of a slot must always mirror the count of living [`Asset`]s
+    ///   indexing it. At any given moment
+    /// - As long as the refcount is non-zero the slot **must remain `Some`**. This is because
+    ///   at any given moment there may exist references to the slot that assume it's valid.
+    /// - [`Storage::bitset`] must always reflect the validity of each slot.
+    /// - Already partly upheld by [`SyncVec`], each valid slot must not change its memory address
+    ///   from the moment of initial allocation this includes **swapping it or moving it**.
     slots: SyncVec<UnsafeSlot<T>>,
-    path_to_gen_bit: Mutex<HashMap<String, usize>>,
+    path_to_bit: Mutex<HashMap<String, usize>>,
     parser: Box<dyn Parser<Parsed = T>>,
 }
 
@@ -65,6 +55,7 @@ pub trait AnyStorage: Any + Send + Sync {
         stream_result: &mut Result<Box<dyn BufRead>, StreamError>,
         bit: usize,
     ) -> bool;
+    fn as_any_arc(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>;
 }
 
 impl<T> Storage<T>
@@ -74,14 +65,23 @@ where
     pub fn new() -> Self {
         Self {
             bitset: Mutex::new(BitSet::with_capacity(1)),
-            slots: SyncVec::new_extended(1, Default::default()),
-            path_to_gen_bit: Mutex::new(HashMap::new()),
+            slots: SyncVec::new_extended(1, || Default::default()),
+            path_to_bit: Mutex::new(HashMap::new()),
             parser: Box::new(parser::FailingParser::<T>::new()),
         }
     }
 
+    /// # Safety
+    /// While this is safe it's crucial to understand implications.
+    ///
+    ///
+    pub fn get_unsafe_slot(&self, bit: usize) -> Option<&UnsafeSlot<T>> {
+        self.slots.get(bit)
+    }
+
     pub fn get_slot(&self, bit: usize) -> Option<&Slot<T>> {
         if self.bitset.lock().unwrap().contains(bit) {
+            // TODO: This doesn't actually feel safe.
             // TODO: STALE SAFETY: Cannot get the slot as long as there is a reference
             unsafe { self.slots[bit].get().as_ref() }
         } else {
@@ -116,7 +116,7 @@ where
     }
 
     pub fn find(&self, path: &String) -> Option<usize> {
-        self.path_to_gen_bit.lock().unwrap().get(path).cloned()
+        self.path_to_bit.lock().unwrap().get(path).cloned()
     }
 
     pub fn acquire(&self, path: String) -> usize {
@@ -130,14 +130,21 @@ where
             let bit = bitset.capacity();
             let new_size = bitset.capacity() * 2;
 
-            self.slots.extend(new_size, Default::default());
+            if let Err(size) = self.slots.extend_with(new_size, || Default::default()) {
+                if size < new_size {
+                    log::warn!("Another thread tried to resize the slots vector to {} but we need it to be at least {}", size, new_size);
+                }
+            }
             bitset.grow(new_size);
 
             bit
         });
 
         bitset.insert(bit);
-        self.path_to_gen_bit.lock().unwrap().insert(path.clone(), bit);
+        self.path_to_bit
+            .lock()
+            .unwrap()
+            .insert(path.clone(), bit);
 
         // TODO: STALE SAFETY:
         *unsafe { self.slots[bit].get_mut() } = Some(Slot {
@@ -183,7 +190,9 @@ where
     /// Ensure that `get()` or `get_mut()` succeeded.
     unsafe fn store_unchecked(&self, bit: usize, result: Result<T, Error>) -> bool {
         // TODO: STALE SAFETY: Guaranteed by caller that the index is valid
-        let slot = unsafe { self.slots.get_unchecked(bit).get() }.as_ref().unwrap();
+        let slot = unsafe { self.slots.get_unchecked(bit).get() }
+            .as_ref()
+            .unwrap();
         slot.state.set(result).is_ok()
     }
 
@@ -195,7 +204,7 @@ where
         let slot = unsafe { self.slots.get_unchecked(bit).get_mut() };
 
         let path = std::mem::take(&mut slot.as_mut().unwrap().path);
-        self.path_to_gen_bit.lock().unwrap().remove(&path);
+        self.path_to_bit.lock().unwrap().remove(&path);
 
         // Release for acquire
         std::sync::atomic::fence(Ordering::Release);
@@ -224,5 +233,9 @@ where
             Ok(r) => self.parse_and_store(r, bit),
             Err(e) => self.store(bit, Err(Error::Stream(e.clone()))),
         }
+    }
+
+    fn as_any_arc(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+        self
     }
 }

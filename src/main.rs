@@ -1,7 +1,7 @@
 use std::{thread, time::Duration};
 
 mod ecs;
-// mod asset;
+mod amn;
 mod mem;
 mod core;
 
@@ -28,12 +28,12 @@ fn check_enemy_and_player(
     players: ecs::Query<(&PlayerTag, &Glyph)>,
     enemies: ecs::Query<(&EnemyTag, &Glyph)>,
 ) {
-    println!("{}", camera.x);
+    log::debug!("{}", camera.x);
     for x in players.iter() {
-        println!("PLAYER: {:?} {:?}", x.0, x.1);
+        log::debug!("PLAYER: {:?} {:?}", x.0, x.1);
     }
     for x in enemies.iter() {
-        println!("ENEMY: {:?} {:?}", x.0, x.1);
+        log::debug!("ENEMY: {:?} {:?}", x.0, x.1);
     }
 }
 
@@ -41,12 +41,14 @@ fn main() -> anyhow::Result<()> {
     core::log::apply_logger(log::Level::Info)?;
     log::error!("LET'S RAVE");
 
-//     let mut loader = asset::Loader::new()?;
-//     let asset = loader.load::<u32>("mesh/null");
-//     loader.load::<u32>("mesh/null2");
-//     loader.load::<u32>("mesh/null3");
-//
-//     thread::sleep(Duration::from_millis(1500));
+    let mut loader = amn::Loader::new()?;
+    loader.load::<u32>("mesh/null2");
+    loader.load::<u32>("mesh/null3");
+    let asset = loader.load::<u32>("mesh/null");
+    let v = asset.get();
+    log::info!("Asset before waiting: {:?}", v);
+    let v = asset.wait();
+    log::info!("Asset after waiting: {:?}", v);
 
     let mut world = ecs::World::new();
     let e = world.spawn();
