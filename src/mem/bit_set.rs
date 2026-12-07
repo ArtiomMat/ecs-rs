@@ -644,4 +644,28 @@ mod tests {
         let collected = iter.collect::<Vec<usize>>();
         assert_eq!(collected, [0, 3, 5, 6, 7, 9]);
     }
+
+    #[test]
+    fn zero_sized() {
+        let base = BitSet::new();
+
+        let mut iter = base.zeroes();
+        assert!(iter.next().is_none());
+
+        let mut iter = base.ones();
+        assert!(iter.next().is_none());
+    }
+
+    #[test]
+    fn weird_zeroes() {
+        let mut base = BitSet::with_capacity(2);
+        base.set(0, true);
+        let mut iter = base.zeroes();
+        assert_eq!(iter.next(), Some(1));
+
+        let mut base = BitSet::with_capacity(1);
+        base.set(0, true);
+        let mut iter = base.zeroes();
+        assert!(iter.next().is_none());
+    }
 }

@@ -27,6 +27,8 @@ pub struct Slot<T> {
 pub type UnsafeSlot<T> = SyncUnsafeCell<Option<Slot<T>>>;
 
 pub struct Storage<T> {
+    // FIXME: In the end we do need it to be generational. To be able to ignore assets that are being
+    // evicted but are already old news and stuff.
     /// Validity bitset of each slot.
     /// Not generational because it's impossible to have stale asset handles due to ref-counting.
     bitset: Mutex<BitSet>,
@@ -45,17 +47,7 @@ pub struct Storage<T> {
     ///   from the moment of initial allocation this includes **swapping it or moving it**.
     slots: SyncVec<UnsafeSlot<T>>,
     path_to_bit: Mutex<HashMap<String, usize>>,
-    parser: Box<dyn Parser<Parsed = T>>,
-}
-
-pub trait AnyStorage: Any + Send + Sync {
-    fn find(&self, path: &String) -> Option<usize>;
-    fn parse_and_store(
-        &self,
-        stream_result: &mut Result<Box<dyn BufRead>, StreamError>,
-        bit: usize,
-    ) -> bool;
-    fn as_any_arc(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>;
+    parser: Mutex<Box<dyn Parser<Parsed = T>>>,
 }
 
 impl<T> Storage<T>
@@ -67,16 +59,18 @@ where
             bitset: Mutex::new(BitSet::with_capacity(1)),
             slots: SyncVec::new_extended(1, || Default::default()),
             path_to_bit: Mutex::new(HashMap::new()),
-            parser: Box::new(parser::FailingParser::<T>::new()),
+            parser: Mutex::new(Box::new(parser::FailingParser::<T>::new())),
         }
     }
 
     /// # Safety
     /// While this is safe it's crucial to understand implications.
-    ///
-    ///
     pub fn get_unsafe_slot(&self, bit: usize) -> Option<&UnsafeSlot<T>> {
         self.slots.get(bit)
+    }
+
+    pub fn replace_parser(&self, p: impl Parser<Parsed = T> + 'static) -> Box<dyn Parser<Parsed = T>> {
+        std::mem::replace(&mut *self.parser.lock().unwrap(), Box::new(p))
     }
 
     pub fn get_slot(&self, bit: usize) -> Option<&Slot<T>> {
@@ -93,7 +87,7 @@ where
         let Some(slot) = self.get_slot(bit) else {
             return false;
         };
-        if slot.refs.fetch_sub(1, Ordering::AcqRel) == 0 {
+        if slot.refs.fetch_sub(1, Ordering::AcqRel) == 1 {
             // TODO: STALE SAFETY: We know it is valid
             unsafe { self.evict_unchecked(bit) };
         }
@@ -105,7 +99,7 @@ where
             return false;
         };
 
-        if slot.refs.load(Ordering::Acquire) == 0 {
+        if slot.refs.load(Ordering::Acquire) != 0 {
             // We can't evict a referenced slot
             return false;
         }
@@ -141,10 +135,7 @@ where
         });
 
         bitset.insert(bit);
-        self.path_to_bit
-            .lock()
-            .unwrap()
-            .insert(path.clone(), bit);
+        self.path_to_bit.lock().unwrap().insert(path.clone(), bit);
 
         // TODO: STALE SAFETY:
         *unsafe { self.slots[bit].get_mut() } = Some(Slot {
@@ -156,7 +147,7 @@ where
         bit
     }
 
-    pub fn store(&self, bit: usize, result: Result<T, Error>) -> bool {
+    fn store(&self, bit: usize, result: Result<T, Error>) -> bool {
         if self.get_slot(bit).is_none() {
             return false;
         }
@@ -165,23 +156,24 @@ where
         true
     }
 
-    fn parse_and_store(&self, r: &mut dyn BufRead, bit: usize) -> bool {
-        let result = self.parser.parse(r).map_err(|e| Error::Parse(e));
-        self.store(bit, result)
+    pub fn parse_and_store(
+        &self,
+        stream_result: &mut Result<Box<dyn BufRead>, StreamError>,
+        bit: usize,
+    ) -> bool {
+        match stream_result {
+            Ok(r) => {
+                let result = self
+                    .parser
+                    .lock()
+                    .unwrap()
+                    .parse(r)
+                    .map_err(|e| Error::Parse(e));
+                self.store(bit, result)
+            }
+            Err(e) => self.store(bit, Err(Error::Stream(e.clone()))),
+        }
     }
-
-    // TODO: Useless because accessing the storage would deadlock anyway, because the worker needs it to actually make the wait stop(by loading into it).
-    // fn wait(&self, bit: usize) -> bool {
-    //     if self.get_slot(gen_bit).is_none() {
-    //         return false;
-    //     }
-    //     self.slots[gen_bit.index() as usize]
-    //         .as_ref()
-    //         .expect("Must exist")
-    //         .state
-    //         .wait();
-    //     true
-    // }
 
     /// # Panics
     /// If the slot is `None`.
@@ -200,42 +192,20 @@ where
     /// - Ensure that `get()` or `get_mut()` succeeded.
     /// - Ensure that the reference counter is 0.
     unsafe fn evict_unchecked(&self, bit: usize) {
+        log::info!("Evicting {}", bit);
+
         // TODO: STALE SAFETY: Guaranteed by caller that the index is valid
         let slot = unsafe { self.slots.get_unchecked(bit).get_mut() };
 
         let path = std::mem::take(&mut slot.as_mut().unwrap().path);
         self.path_to_bit.lock().unwrap().remove(&path);
 
+        *slot = None;
+
         // Release for acquire
         std::sync::atomic::fence(Ordering::Release);
 
         let mut bitset = self.bitset.lock().unwrap();
         bitset.remove(bit);
-
-        *slot = None;
-    }
-}
-
-impl<T> AnyStorage for Storage<T>
-where
-    T: Send + Sync + 'static,
-{
-    fn find(&self, path: &String) -> Option<usize> {
-        self.find(path)
-    }
-
-    fn parse_and_store(
-        &self,
-        stream_result: &mut Result<Box<dyn BufRead>, StreamError>,
-        bit: usize,
-    ) -> bool {
-        match stream_result {
-            Ok(r) => self.parse_and_store(r, bit),
-            Err(e) => self.store(bit, Err(Error::Stream(e.clone()))),
-        }
-    }
-
-    fn as_any_arc(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
-        self
     }
 }

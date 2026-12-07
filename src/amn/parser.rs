@@ -1,4 +1,7 @@
-use std::{io::{self, BufRead}, marker::PhantomData};
+use std::{
+    io::{self, BufRead},
+    marker::PhantomData,
+};
 
 #[derive(thiserror::Error, Debug, Clone)]
 pub enum ParseError {
@@ -21,32 +24,38 @@ pub trait Parser<Marker = ()>: Send + Sync {
     fn parse(&self, r: &mut dyn BufRead) -> Result<Self::Parsed, ParseError>;
 }
 
-// impl<F, Parsed> Parser<PhantomData<fn(&mut dyn BufRead) -> Result<Parsed, ParserError>>> for F
-// where
-//     F: FnMut(&mut dyn BufRead) -> Result<Parsed, ParserError>,
-//     Parsed: Sync,
-// {
-//     type Parsed = Parsed;
-//
-//     fn parse(&mut self, r: &mut dyn BufRead) -> Result<Self::Parsed, ParserError>
-//     {
-//         self(r)
-//     }
-// }
+impl<F, Parsed> Parser<PhantomData<fn(&mut dyn BufRead) -> Result<Parsed, ParseError>>> for F
+where
+    F: Fn(&mut dyn BufRead) -> Result<Parsed, ParseError> + Send + Sync,
+    Parsed: Sync,
+{
+    type Parsed = Parsed;
 
+    fn parse(&self, r: &mut dyn BufRead) -> Result<Self::Parsed, ParseError>
+    {
+        self(r)
+    }
+}
+
+/// Always fails with [`ParseError::InvalidFormat`]
 pub struct FailingParser<T>(PhantomData<fn() -> T>);
 
-/// Always fails with [`ParserError::InvalidFormat`]
 impl<T> FailingParser<T> {
     pub fn new() -> Self {
         Self(PhantomData)
     }
 }
 
-impl<T> Parser for FailingParser<T> where T: Sync {
+impl<T> Parser for FailingParser<T>
+where
+    T: Sync,
+{
     type Parsed = T;
 
     fn parse(&self, _: &mut dyn BufRead) -> Result<T, ParseError> {
-        Err(ParseError::InvalidFormat(format!("Failing parser invoked for {}", std::any::type_name::<T>())))
+        Err(ParseError::InvalidFormat(format!(
+            "Failing parser invoked for {}",
+            std::any::type_name::<T>()
+        )))
     }
 }

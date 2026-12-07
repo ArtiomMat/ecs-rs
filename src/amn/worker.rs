@@ -4,12 +4,7 @@ use std::sync::{
     mpsc::{Receiver, RecvError},
 };
 
-use crate::amn::{
-    StreamError,
-    asset::AnyAsset,
-    loader::SharedLoader,
-    storage::{AnyStorage, Storage},
-};
+use crate::amn::{StreamError, loader::SharedLoader};
 
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
@@ -31,62 +26,64 @@ pub type Result = std::result::Result<(), Error>;
 #[derive(Debug)]
 pub enum WorkerJob {
     Load {
-        asset: AnyAsset,
+        bit: usize,
         path: String,
+        f: fn(&SharedLoader, usize, String) -> Result,
     },
     /// If we have a thread why not evict through it too.
     Evict {
-        asset: AnyAsset,
+        bit: usize,
+        f: fn(&SharedLoader, usize) -> Result,
     },
     /// Sent to just wake up the worker so it does checks.
     WakeUp,
 }
 
+impl WorkerJob {
+    pub fn new_load<T>(bit: usize, path: String) -> WorkerJob
+    where
+        T: 'static + Send + Sync,
+    {
+        WorkerJob::Load {
+            bit,
+            path,
+            f: |shared: &SharedLoader, bit: usize, path: String| {
+                let mut streamers = shared.streamers.lock().expect("TODO");
+                for streamer in streamers.iter_mut() {
+                    let mut stream_result = streamer.stream(&path);
+
+                    let storage = shared.storage::<T>();
+                    log::info!("Storing {} in {}", path, bit);
+                    storage.parse_and_store(&mut stream_result, bit);
+
+                    return Ok(()); // TODO: Currently the first streamer is the absolute result even on failure.
+                }
+
+                let storage = shared.storage::<T>();
+                storage.parse_and_store(&mut Err(StreamError::NotFound(path.clone())), bit);
+
+                Ok(())
+            },
+        }
+    }
+}
+
 pub struct Worker {
-    pub id: usize,
     pub shared: Arc<SharedLoader>,
     pub jobs: Receiver<WorkerJob>,
 }
 
 impl Worker {
-    fn cancled(&self) -> bool {
+    fn canceled(&self) -> bool {
         self.shared.worker_canceled.load(Ordering::Acquire)
     }
 
-    pub fn load(&mut self, asset: AnyAsset, path: String) -> Result {
-        log::debug!("Loading: {}", path);
-        {
-            let mut streamers = self.shared.streamers.lock().expect("TODO");
-            for streamer in streamers.iter_mut() {
-                let mut stream_result = streamer.stream(&path);
-
-                self.shared
-                    .with_any_storage(asset.type_id, |storage: &dyn AnyStorage| {
-                        storage.parse_and_store(&mut stream_result, asset.bit);
-                    });
-
-                return Ok(()); // TODO: Currently the first streamer is the absolute result even on failure.
-            }
-        }
-
-        // Found nothing.
-        self.shared
-            .with_any_storage(asset.type_id, |storage: &dyn AnyStorage| {
-                storage
-                    .parse_and_store(&mut Err(StreamError::NotFound(path.clone())), asset.bit);
-            });
-
-        log::warn!("Not found: {}", path);
-
-        Ok(())
-    }
-
-    pub fn work(mut self) -> Result {
-        while !self.cancled() {
+    pub fn work(self) -> Result {
+        while !self.canceled() {
             match self.jobs.recv() {
                 Ok(job) => match job {
-                    WorkerJob::Load { asset, path } => self.load(asset, path)?,
-                    WorkerJob::Evict { asset } => todo!(),
+                    WorkerJob::Load { bit, path, f } => f(&self.shared, bit, path)?,
+                    WorkerJob::Evict { bit, f } => todo!(),
                     WorkerJob::WakeUp => continue,
                 },
                 Err(e) => {

@@ -1,4 +1,6 @@
-use std::{thread, time::Duration};
+use std::{io::BufRead, thread, time::Duration};
+
+use crate::amn::{FsStreamer, ParseError, Parser};
 
 mod ecs;
 mod amn;
@@ -37,14 +39,32 @@ fn check_enemy_and_player(
     }
 }
 
+struct StringParser {}
+
+impl Parser for StringParser {
+    fn parse(&self, r: &mut dyn BufRead) -> Result<String, ParseError> {
+        let mut s = String::new();
+        r.read_to_string(&mut s).map_err(|e| ParseError::InvalidFormat(e.to_string()))?;
+        Ok(s)
+    }
+
+    type Parsed = String;
+}
+
 fn main() -> anyhow::Result<()> {
     core::log::apply_logger(log::Level::Info)?;
     log::error!("LET'S RAVE");
 
     let mut loader = amn::Loader::new()?;
-    loader.load::<u32>("mesh/null2");
-    loader.load::<u32>("mesh/null3");
-    let asset = loader.load::<u32>("mesh/null");
+
+    loader.push_streamer(FsStreamer::new("./"));
+
+    loader.replace_parser(StringParser{});
+
+    loader.load::<String>("mesh/null3");
+    let asset = loader.load::<String>("Cargo.lock");
+    loader.load::<String>("mesh/null2");
+
     let v = asset.get();
     log::info!("Asset before waiting: {:?}", v);
     let v = asset.wait();

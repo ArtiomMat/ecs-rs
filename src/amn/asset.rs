@@ -1,13 +1,9 @@
 use std::{
-    any::TypeId,
     marker::PhantomData,
-    sync::{self, Arc, RwLock},
+    sync::{self, Arc},
 };
 
-use crate::{
-    amn::{loader::SharedLoader, parser::ParseError, storage::Storage, streamer::StreamError},
-    mem::gen_bit_set::GenBit,
-};
+use crate::amn::{parser::ParseError, storage::Storage, streamer::StreamError};
 
 #[derive(thiserror::Error, Debug, Clone)]
 pub enum Error {
@@ -31,12 +27,6 @@ where
     storage: sync::Weak<Storage<T>>,
 }
 
-#[derive(Debug)]
-pub struct AnyAsset {
-    pub type_id: TypeId,
-    pub bit: usize,
-}
-
 impl<T> Drop for Asset<T>
 where
     T: Send + Sync + 'static,
@@ -57,18 +47,6 @@ where
             _phantom: PhantomData,
             bit,
             storage: Arc::downgrade(storage),
-        }
-    }
-}
-
-impl<T> Asset<T>
-where
-    T: Send + Sync + 'static,
-{
-    pub fn as_any(&self) -> AnyAsset {
-        AnyAsset {
-            type_id: TypeId::of::<T>(),
-            bit: self.bit,
         }
     }
 

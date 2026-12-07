@@ -9,14 +9,14 @@
 //!
 //! Now making assets able to reference back into the loader
 
-pub use loader::Loader;
-pub use parser::{Parser, FailingParser, ParseError};
-pub use streamer::{Streamer, StreamError};
 pub use asset::{Asset, Error};
+pub use loader::Loader;
+pub use parser::{FailingParser, ParseError, Parser};
+pub use streamer::{StreamError, Streamer, FsStreamer};
 
 pub mod asset;
 pub mod loader;
-pub mod streamer;
 pub mod parser;
 mod storage;
+pub mod streamer;
 mod worker;

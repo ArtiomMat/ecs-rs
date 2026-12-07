@@ -26,21 +26,24 @@ fn formatter(
 
         out.finish(format_args!("[{} {}:{}] {}", level, file, line, message))
     } else {
-        let file = if cfg!(debug_assertions) {
-            record.file().unwrap_or(record.target())
+        if cfg!(debug_assertions) {
+            out.finish(format_args!(
+                "[{}({}) {}:{}] {}",
+                level,
+                thread::current().name().unwrap_or("?"),
+                record.file().unwrap_or(record.target()),
+                record.line().unwrap_or(0),
+                message
+            ))
         } else {
-            record.target()
-        };
-        let line = record.line().unwrap_or(1);
-
-        out.finish(format_args!(
-            "[{}({}) {}:{}] {}",
-            level,
-            thread::current().name().unwrap_or("?"),
-            file,
-            line,
-            message
-        ))
+            out.finish(format_args!(
+                "[{}({}) {}] {}",
+                level,
+                thread::current().name().unwrap_or("?"),
+                record.target(),
+                message
+            ))
+        }
     }
 }
 
