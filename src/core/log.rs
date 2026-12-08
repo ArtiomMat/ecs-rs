@@ -47,7 +47,13 @@ fn formatter(
     }
 }
 
-pub fn apply_logger(level: log::Level) -> anyhow::Result<()> {
+pub fn apply_logger() -> anyhow::Result<()> {
+    let level = if cfg!(debug_assertions) {
+        log::Level::Debug
+    } else {
+        log::Level::Info
+    };
+
     let colors = ColoredLevelConfig::new()
         .error(Color::BrightRed)
         .warn(Color::BrightYellow)

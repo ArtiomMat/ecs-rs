@@ -2,10 +2,10 @@ use std::{io::BufRead, thread, time::Duration};
 
 use crate::amn::{FsStreamer, ParseError, Parser};
 
-mod ecs;
 mod amn;
-mod mem;
 mod core;
+mod ecs;
+mod mem;
 
 #[derive(Debug, Clone, Copy)]
 struct Health(f32);
@@ -44,7 +44,8 @@ struct StringParser {}
 impl Parser for StringParser {
     fn parse(&self, r: &mut dyn BufRead) -> Result<String, ParseError> {
         let mut s = String::new();
-        r.read_to_string(&mut s).map_err(|e| ParseError::InvalidFormat(e.to_string()))?;
+        r.read_to_string(&mut s)
+            .map_err(|e| ParseError::InvalidFormat(e.to_string()))?;
         Ok(s)
     }
 
@@ -52,18 +53,21 @@ impl Parser for StringParser {
 }
 
 fn main() -> anyhow::Result<()> {
-    core::log::apply_logger(log::Level::Info)?;
+    core::log::apply_logger()?;
     log::error!("LET'S RAVE");
 
     let mut loader = amn::Loader::new()?;
 
     loader.push_streamer(FsStreamer::new("./"));
 
-    loader.replace_parser(StringParser{});
+    loader.replace_parser(StringParser {});
 
     loader.load::<String>("mesh/null3");
-    let asset = loader.load::<String>("Cargo.lock");
     loader.load::<String>("mesh/null2");
+    let asset = loader.load::<String>("Cargo.lock");
+    let asset = loader.load::<String>("Cargo.lock");
+    let asset = loader.load::<String>("Cargo.lock");
+    let asset = loader.load::<String>("Cargo.lock");
 
     let v = asset.get();
     log::info!("Asset before waiting: {:?}", v);
@@ -83,7 +87,7 @@ fn main() -> anyhow::Result<()> {
     world.insert_component(e3, Health(34.0))?;
     world.insert_component(e3, Glyph('c'))?;
 
-    world.insert_global(Camera {x: 10});
+    world.insert_global(Camera { x: 10 });
 
     world.run_system(check_enemy_and_player).unwrap();
 

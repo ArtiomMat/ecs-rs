@@ -4,7 +4,10 @@ use std::sync::{
     mpsc::{Receiver, RecvError},
 };
 
-use crate::amn::{StreamError, loader::SharedLoader};
+use crate::{
+    amn::{StreamError, loader::SharedLoader},
+    mem::GenBit,
+};
 
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
@@ -26,41 +29,47 @@ pub type Result = std::result::Result<(), Error>;
 #[derive(Debug)]
 pub enum WorkerJob {
     Load {
-        bit: usize,
+        bit: GenBit,
         path: String,
-        f: fn(&SharedLoader, usize, String) -> Result,
+        f: fn(&SharedLoader, GenBit, String) -> Result,
     },
+    // TODO: Currently unused because it's hard to make Asset<T>
+    // send the job.
     /// If we have a thread why not evict through it too.
     Evict {
-        bit: usize,
-        f: fn(&SharedLoader, usize) -> Result,
+        bit: GenBit,
+        f: fn(&SharedLoader, GenBit) -> Result,
     },
     /// Sent to just wake up the worker so it does checks.
     WakeUp,
 }
 
 impl WorkerJob {
-    pub fn new_load<T>(bit: usize, path: String) -> WorkerJob
+    pub fn new_load<T>(bit: GenBit, path: String) -> WorkerJob
     where
         T: 'static + Send + Sync,
     {
         WorkerJob::Load {
             bit,
             path,
-            f: |shared: &SharedLoader, bit: usize, path: String| {
+            f: |shared: &SharedLoader, bit: GenBit, path: String| {
                 let mut streamers = shared.streamers.lock().expect("TODO");
                 for streamer in streamers.iter_mut() {
                     let mut stream_result = streamer.stream(&path);
 
                     let storage = shared.storage::<T>();
-                    log::info!("Storing {} in {}", path, bit);
-                    storage.parse_and_store(&mut stream_result, bit);
+                    if !storage.parse_and_store(&mut stream_result, bit) {
+                        log::debug!("Too late on {:?}", bit);
+                        return Ok(());
+                    }
 
                     return Ok(()); // TODO: Currently the first streamer is the absolute result even on failure.
                 }
 
                 let storage = shared.storage::<T>();
-                storage.parse_and_store(&mut Err(StreamError::NotFound(path.clone())), bit);
+                if !storage.parse_and_store(&mut Err(StreamError::NotFound(path.clone())), bit) {
+                    return Ok(());
+                }
 
                 Ok(())
             },

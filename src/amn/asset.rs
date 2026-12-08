@@ -3,7 +3,7 @@ use std::{
     sync::{self, Arc},
 };
 
-use crate::amn::{parser::ParseError, storage::Storage, streamer::StreamError};
+use crate::{amn::{parser::ParseError, storage::Storage, streamer::StreamError}, mem::GenBit};
 
 #[derive(thiserror::Error, Debug, Clone)]
 pub enum Error {
@@ -23,7 +23,7 @@ where
     T: Send + Sync + 'static,
 {
     _phantom: PhantomData<fn() -> T>,
-    bit: usize,
+    bit: GenBit,
     storage: sync::Weak<Storage<T>>,
 }
 
@@ -33,7 +33,7 @@ where
 {
     fn drop(&mut self) {
         if let Some(storage) = self.storage.upgrade() {
-            storage.deref(self.bit);
+            _ = storage.deref(self.bit);
         }
     }
 }
@@ -42,7 +42,7 @@ impl<T> Asset<T>
 where
     T: Send + Sync + 'static,
 {
-    pub(super) fn new(bit: usize, storage: &Arc<Storage<T>>) -> Self {
+    pub(super) fn new(bit: GenBit, storage: &Arc<Storage<T>>) -> Self {
         Self {
             _phantom: PhantomData,
             bit,

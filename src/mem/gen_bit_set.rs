@@ -24,8 +24,8 @@ pub struct GenBit {
 
 impl GenBit {
     /// Returns the index without the generation.
-    pub fn index(&self) -> u32 {
-        self.index
+    pub fn index(&self) -> usize {
+        self.index as usize
     }
 }
 

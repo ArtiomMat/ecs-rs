@@ -14,7 +14,7 @@ use crate::{
         asset::Error,
         parser::{self, Parser},
     },
-    mem::{BitSet, SyncUnsafeCell, sync_vec::SyncVec},
+    mem::{GenBit, GenBitSet, SyncUnsafeCell, sync_vec::SyncVec},
 };
 
 pub struct Slot<T> {
@@ -27,11 +27,12 @@ pub struct Slot<T> {
 pub type UnsafeSlot<T> = SyncUnsafeCell<Option<Slot<T>>>;
 
 pub struct Storage<T> {
-    // FIXME: In the end we do need it to be generational. To be able to ignore assets that are being
-    // evicted but are already old news and stuff.
     /// Validity bitset of each slot.
-    /// Not generational because it's impossible to have stale asset handles due to ref-counting.
-    bitset: Mutex<BitSet>,
+    ///
+    /// Generational because assets may be evicted before they finish loading,
+    /// leading to workers overriding new ones, even if there is one worker that
+    /// sequentially loads and evicts it is better to play it safe.
+    bitset: Mutex<GenBitSet>,
     /// Each bit index in [`Self::bitset`] refers to an index here.
     ///
     /// [`SyncVec`] only gives `&T` so [`UnsafeSlot`] gives us interior mutability.
@@ -46,7 +47,7 @@ pub struct Storage<T> {
     /// - Already partly upheld by [`SyncVec`], each valid slot must not change its memory address
     ///   from the moment of initial allocation this includes **swapping it or moving it**.
     slots: SyncVec<UnsafeSlot<T>>,
-    path_to_bit: Mutex<HashMap<String, usize>>,
+    path_to_bit: Mutex<HashMap<String, GenBit>>,
     parser: Mutex<Box<dyn Parser<Parsed = T>>>,
 }
 
@@ -56,34 +57,49 @@ where
 {
     pub fn new() -> Self {
         Self {
-            bitset: Mutex::new(BitSet::with_capacity(1)),
+            bitset: Mutex::new(GenBitSet::new(1)),
             slots: SyncVec::new_extended(1, || Default::default()),
             path_to_bit: Mutex::new(HashMap::new()),
             parser: Mutex::new(Box::new(parser::FailingParser::<T>::new())),
         }
     }
 
+    /// # Asserts
+    /// Debug asserts that the bit exists.
+    ///
     /// # Safety
     /// While this is safe it's crucial to understand implications.
-    pub fn get_unsafe_slot(&self, bit: usize) -> Option<&UnsafeSlot<T>> {
-        self.slots.get(bit)
+    pub fn get_unsafe_slot(&self, bit: GenBit) -> Option<&UnsafeSlot<T>> {
+        debug_assert!(self.contains(bit));
+        self.slots.get(bit.index())
     }
 
-    pub fn replace_parser(&self, p: impl Parser<Parsed = T> + 'static) -> Box<dyn Parser<Parsed = T>> {
+    pub fn replace_parser(
+        &self,
+        p: impl Parser<Parsed = T> + 'static,
+    ) -> Box<dyn Parser<Parsed = T>> {
         std::mem::replace(&mut *self.parser.lock().unwrap(), Box::new(p))
     }
 
-    pub fn get_slot(&self, bit: usize) -> Option<&Slot<T>> {
-        if self.bitset.lock().unwrap().contains(bit) {
+    #[must_use]
+    pub fn contains(&self, bit: GenBit) -> bool {
+        self.bitset.lock().unwrap().contains(bit)
+    }
+
+    /// Returns a slot if the bit exists, otherwise `None`.
+    pub fn get_slot(&self, bit: GenBit) -> Option<&Slot<T>> {
+        if self.contains(bit) {
             // TODO: This doesn't actually feel safe.
             // TODO: STALE SAFETY: Cannot get the slot as long as there is a reference
-            unsafe { self.slots[bit].get().as_ref() }
+            unsafe { self.slots[bit.index()].get().as_ref() }
         } else {
             None
         }
     }
 
-    pub fn deref(&self, bit: usize) -> bool {
+    /// Returns `true` if succeeded, `false` if the bit doesn't exist.
+    #[must_use]
+    pub fn deref(&self, bit: GenBit) -> bool {
         let Some(slot) = self.get_slot(bit) else {
             return false;
         };
@@ -94,34 +110,37 @@ where
         true
     }
 
-    pub fn evict(&self, bit: usize) -> bool {
-        let Some(slot) = self.get_slot(bit) else {
-            return false;
-        };
+//     /// Returns `true` if succeeded, `false` if the bit doesn't exist.
+//     #[must_use]
+//     pub fn evict(&self, bit: GenBit) -> bool {
+//         let Some(slot) = self.get_slot(bit) else {
+//             return false;
+//         };
+//
+//         if slot.refs.load(Ordering::Acquire) != 0 {
+//             // We can't evict a referenced slot
+//             return false;
+//         }
+//
+//         // TODO: STALE SAFETY: We know it is valid and refs is 0
+//         unsafe { self.evict_unchecked(bit) };
+//         true
+//     }
 
-        if slot.refs.load(Ordering::Acquire) != 0 {
-            // We can't evict a referenced slot
-            return false;
-        }
-
-        // TODO: STALE SAFETY: We know it is valid and refs is 0
-        unsafe { self.evict_unchecked(bit) };
-        true
-    }
-
-    pub fn find(&self, path: &String) -> Option<usize> {
+    /// Returns the bit to which the string belongs to, otherwise `None` if the bit doesn't exist.
+    pub fn find(&self, path: &String) -> Option<GenBit> {
         self.path_to_bit.lock().unwrap().get(path).cloned()
     }
 
-    pub fn acquire(&self, path: String) -> usize {
+    #[must_use]
+    pub fn acquire(&self, path: String) -> GenBit {
         // Acquire from evict
         std::sync::atomic::fence(Ordering::Acquire);
 
         let mut bitset = self.bitset.lock().unwrap();
 
-        let bit = bitset.zeroes().next();
+        let bit = bitset.acquire();
         let bit = bit.unwrap_or_else(|| {
-            let bit = bitset.capacity();
             let new_size = bitset.capacity() * 2;
 
             if let Err(size) = self.slots.extend_with(new_size, || Default::default()) {
@@ -131,14 +150,13 @@ where
             }
             bitset.grow(new_size);
 
-            bit
+            bitset.acquire().unwrap()
         });
 
-        bitset.insert(bit);
         self.path_to_bit.lock().unwrap().insert(path.clone(), bit);
 
         // TODO: STALE SAFETY:
-        *unsafe { self.slots[bit].get_mut() } = Some(Slot {
+        *unsafe { self.slots[bit.index()].get_mut() } = Some(Slot {
             state: OnceLock::new(),
             refs: AtomicU32::new(1),
             path: path,
@@ -147,19 +165,23 @@ where
         bit
     }
 
-    fn store(&self, bit: usize, result: Result<T, Error>) -> bool {
-        if self.get_slot(bit).is_none() {
+    /// Returns `true` if succeded, otherwise `false` if the bit doesn't exist.
+    #[must_use]
+    fn store(&self, bit: GenBit, result: Result<T, Error>) -> bool {
+        if !self.contains(bit) {
             return false;
         }
         // TODO: STALE SAFETY: We know it is valid
-        unsafe { self.store_unchecked(bit, result) };
+        unsafe { self.store_unchecked(bit.index(), result) };
         true
     }
 
+    /// Returns `true` if succeded, otherwise `false` if the bit doesn't exist.
+    #[must_use]
     pub fn parse_and_store(
         &self,
         stream_result: &mut Result<Box<dyn BufRead>, StreamError>,
-        bit: usize,
+        bit: GenBit,
     ) -> bool {
         match stream_result {
             Ok(r) => {
@@ -179,7 +201,7 @@ where
     /// If the slot is `None`.
     ///
     /// # Safety
-    /// Ensure that `get()` or `get_mut()` succeeded.
+    /// Ensure that `contains()` or `get()` or `get_mut()` succeeded.
     unsafe fn store_unchecked(&self, bit: usize, result: Result<T, Error>) -> bool {
         // TODO: STALE SAFETY: Guaranteed by caller that the index is valid
         let slot = unsafe { self.slots.get_unchecked(bit).get() }
@@ -188,14 +210,15 @@ where
         slot.state.set(result).is_ok()
     }
 
+    /// # Asserts
+    /// Debug asserts at some point that the bit exists.
+    ///
     /// # Safety
-    /// - Ensure that `get()` or `get_mut()` succeeded.
+    /// - Ensure that `contains()` or `get()` or `get_mut()` succeeded.
     /// - Ensure that the reference counter is 0.
-    unsafe fn evict_unchecked(&self, bit: usize) {
-        log::info!("Evicting {}", bit);
-
+    unsafe fn evict_unchecked(&self, bit: GenBit) {
         // TODO: STALE SAFETY: Guaranteed by caller that the index is valid
-        let slot = unsafe { self.slots.get_unchecked(bit).get_mut() };
+        let slot = unsafe { self.slots.get_unchecked(bit.index()).get_mut() };
 
         let path = std::mem::take(&mut slot.as_mut().unwrap().path);
         self.path_to_bit.lock().unwrap().remove(&path);
@@ -206,6 +229,6 @@ where
         std::sync::atomic::fence(Ordering::Release);
 
         let mut bitset = self.bitset.lock().unwrap();
-        bitset.remove(bit);
+        debug_assert!(bitset.release(bit).is_ok());
     }
 }
