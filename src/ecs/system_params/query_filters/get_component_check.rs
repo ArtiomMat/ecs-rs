@@ -4,7 +4,7 @@ use std::{any::TypeId, collections::hash_map::Keys, marker::PhantomData};
 
 use crate::{
     ecs::{
-        borrow_checker::BorrowChecker, entity::Entity, system::context::SystemContext, system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr},
+        borrow_checker::BorrowChecker, entity::Entity, system::context::SystemContext, system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr}, world::SpawnedEntityComponent,
     }, mem::bit_set::{MultiBits, Op},
 };
 
@@ -30,17 +30,30 @@ where
     unsafe fn push_bitset<'w>(world: WorldPtr<'w>, bits: &mut MultiBits<'w>) {
         // SAFETY: No aliasing
         if let Some(storage) = unsafe { world.get().get_any_component_storage(TypeId::of::<T>()) } {
-            bits.push(storage.bitset(), Op::Intersection);
+            bits.push(storage.bitset(), if WITH { Op::Intersection } else { Op::Difference });
         }
     }
 
     unsafe fn get_driver<'w>(world: WorldPtr<'w>) -> Option<Keys<'w, Entity, usize>> {
-        // SAFETY: No aliasing
-        unsafe {
-            world
-                .get()
-                .get_any_component_storage(TypeId::of::<T>())
-                .map(|x| x.entities())
+        if WITH {
+            unsafe {
+                // SAFETY: No aliasing
+                world
+                    .get()
+                    .get_any_component_storage(TypeId::of::<T>())
+                    .map(|x| x.entities())
+            }
+        } else {
+            // We return the set of all entities because we have no way to obtain
+            // an iterator over those without T as of now.
+
+            // SAFETY: No aliasing
+            unsafe {
+                world
+                    .get()
+                    .get_any_component_storage(TypeId::of::<SpawnedEntityComponent>())
+                    .map(|s| s.entities())
+            }
         }
     }
 
