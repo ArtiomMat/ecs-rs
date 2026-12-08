@@ -6,6 +6,7 @@ mod amn;
 mod core;
 mod ecs;
 mod mem;
+mod sync;
 
 #[derive(Debug, Clone, Copy)]
 struct Health(f32);

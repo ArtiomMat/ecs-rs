@@ -75,6 +75,14 @@ impl WorkerJob {
             },
         }
     }
+
+    pub fn run(self, shared: &SharedLoader) -> Result {
+        match self {
+            WorkerJob::Load { bit, path, f } => f(shared, bit, path),
+            WorkerJob::Evict { bit, f } => todo!(),
+            WorkerJob::WakeUp => Ok(()),
+        }
+    }
 }
 
 pub struct Worker {
@@ -90,11 +98,7 @@ impl Worker {
     pub fn work(self) -> Result {
         while !self.canceled() {
             match self.jobs.recv() {
-                Ok(job) => match job {
-                    WorkerJob::Load { bit, path, f } => f(&self.shared, bit, path)?,
-                    WorkerJob::Evict { bit, f } => todo!(),
-                    WorkerJob::WakeUp => continue,
-                },
+                Ok(job) => job.run(&self.shared)?,
                 Err(e) => {
                     log::error!("Error receiving a job: {}", e);
                     return Err(e.into());

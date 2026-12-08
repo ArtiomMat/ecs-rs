@@ -31,7 +31,7 @@ pub trait QueryFilter {
     /// The returned value immutably references `world`, you must
     /// not mutably reference `world` again until the returned
     /// value is unused.
-    unsafe fn push_bitset<'w>(world: WorldPtr<'w>, bits: &mut MultiBits<'w>) {}
+    unsafe fn push_bitset<'w>(world: WorldPtr<'w>, bits: &mut MultiBits<'w>);
 
     /// Returns an exact size iterator that is derived from the component storage
     /// hashmap of entities. It is compared to proposals of other query filters,

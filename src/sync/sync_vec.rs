@@ -3,10 +3,9 @@ use std::{
     marker::PhantomData,
     ops::Index,
     ptr::{self, null_mut},
-    sync::atomic::{AtomicPtr, AtomicUsize, Ordering},
 };
 
-use crate::mem::AtomicU32x2;
+use crate::sync::atomic::{AtomicPtr, AtomicU32x2, AtomicUsize, Ordering};
 
 /// A very dumbed down variant of `Vec<T>` that is growable through
 /// an immutable reference.
@@ -131,7 +130,7 @@ where
         if i >= self.len() {
             return None;
         }
-        std::sync::atomic::fence(Ordering::Acquire);
+        crate::sync::atomic::fence(Ordering::Acquire);
 
         // SAFETY: Any index within `len` is initialized
         unsafe { Some(self.get_unchecked(i)) }
@@ -239,7 +238,7 @@ where
 
         // TODO: Are these fences correct?
         // After writing all the new items
-        std::sync::atomic::fence(Ordering::Release);
+        crate::sync::atomic::fence(Ordering::Release);
 
         self.len_with_res
             .compare_exchange(

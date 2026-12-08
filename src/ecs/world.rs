@@ -206,10 +206,14 @@ impl World {
 
     pub fn run_system<'w, M, S>(&'w mut self, mut sys: S) -> Option<S::Result>
     where
-        S: System<M>,
+        S: System<M> + 'static,
         S::Result: Debug,
     {
         S::borrow_check();
+
+        let local = self
+            .get_resource_storage_mut::<RanSystemResource>()
+            .get_or_insert::<S>(|| Default::default());
 
         let ptr = WorldPtr::new(self);
         unsafe { sys.run(ptr) }

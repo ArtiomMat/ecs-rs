@@ -1,0 +1,11 @@
+[alias]
+loom = [
+  "test", "--release", "--test", "loom",
+  "--config", "build.rustflags=['--cfg','mycrate_loom']",
+  "--config", "build.target-dir='target/loom'",
+]
+shuttle = [
+  "test", "--release", "--test", "shuttle",
+  "--config", "build.rustflags=['--cfg','mycrate_shuttle']",
+  "--config", "build.target-dir='target/shuttle'",
+]

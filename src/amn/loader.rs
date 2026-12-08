@@ -1,13 +1,7 @@
 use std::{
-    any::{Any, TypeId},
-    collections::HashMap,
-    io,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering::Release},
-        mpsc::{Sender, channel},
-    },
-    thread,
+    any::{Any, TypeId}, collections::HashMap, io, sync::{
+        Arc, Mutex, atomic::{AtomicBool, Ordering::Release}, mpsc::{Sender, SyncSender, channel, sync_channel},
+    }, thread,
 };
 
 use crate::amn::{
@@ -55,29 +49,13 @@ impl SharedLoader {
 pub struct Loader {
     workers: Vec<std::thread::JoinHandle<worker::Result>>,
     shared: Arc<SharedLoader>,
-    worker_jobs: Sender<WorkerJob>,
-}
-
-impl Drop for Loader {
-    fn drop(&mut self) {
-        // Signal the workers that we are wrapping up
-        self.shared.worker_canceled.store(true, Release);
-        if let Err(e) = self.worker_jobs.send(WorkerJob::WakeUp) {
-            log::error!("Failed to send a WakeUp worker job: {}", e);
-        }
-
-        for worker in self.workers.drain(..) {
-            // TODO: Check worker error.
-            if worker.join().is_err() {
-                log::error!("Failed to join a thread");
-            }
-        }
-    }
+    // TODO: Expand to SharedLoader later when parsers will want to also load.
+    worker_jobs: SyncSender<WorkerJob>,
 }
 
 impl Loader {
     pub fn new() -> Result<Self, NewError> {
-        let (job_sender, job_receiver) = channel();
+        let (job_sender, job_receiver) = sync_channel(256);
         let shared = Arc::new(SharedLoader::default());
         let worker = thread::Builder::new()
             .name(format!("loader_worker"))
@@ -143,6 +121,23 @@ impl Loader {
         }
 
         asset
+    }
+}
+
+impl Drop for Loader {
+    fn drop(&mut self) {
+        // Signal the workers that we are wrapping up
+        self.shared.worker_canceled.store(true, Release);
+        if let Err(e) = self.worker_jobs.send(WorkerJob::WakeUp) {
+            log::error!("Failed to send a WakeUp worker job: {}", e);
+        }
+
+        for worker in self.workers.drain(..) {
+            // TODO: Check worker error.
+            if worker.join().is_err() {
+                log::error!("Failed to join a thread");
+            }
+        }
     }
 }
 
