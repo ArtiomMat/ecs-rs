@@ -6,7 +6,6 @@ edition = "2024"
 [dependencies]
 # Data Structures
 smallvec = "1.16.6"
-fixedbitset = "0.5.9"
 # Errors
 anyhow = "1"
 thiserror = "2"
@@ -17,3 +16,13 @@ log = { version = "0.4.29", features = [
 fern = { version = "0.7", features = [
     "colored"
 ] }
+
+[target.'cfg(loom)'.dependencies]
+loom = "0.7"
+
+[target.'cfg(shuttle)'.dependencies]
+shuttle = "0.9"
+
+# Since Rust 1.80, unknown cfgs trigger `unexpected_cfgs` warnings.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)', 'cfg(shuttle)'] }
