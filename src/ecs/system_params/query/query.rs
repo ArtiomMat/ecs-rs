@@ -1,8 +1,12 @@
 use std::marker::PhantomData;
 
 use crate::ecs::{
-    borrow_checker::{BorrowChecker}, entity::Entity, system_params::{
-        query::QueryIter, query_filters::query_filter::QueryFilter, system_param::SystemParam, world_ptr::WorldPtr,
+    borrow_checker::BorrowChecker,
+    entity::Entity,
+    system::context::SystemContext,
+    system_params::{
+        query::QueryIter, query_filters::query_filter::QueryFilter, system_param::SystemParam,
+        world_ptr::WorldPtr,
     },
 };
 
@@ -17,7 +21,7 @@ where
     FrontFilter: QueryFilter,
 {
     _phantom_filter: PhantomData<FrontFilter>,
-    pub(super) world: WorldPtr<'w>,
+    pub(super) ctx: SystemContext<'w>,
 }
 
 impl<Filter> SystemParam for Query<'_, Filter>
@@ -30,10 +34,10 @@ where
         Filter::borrow(checker);
     }
 
-    unsafe fn fetch<'w>(world: WorldPtr<'w>) -> Option<Self::Item<'w>> {
+    unsafe fn fetch<'w>(ctx: SystemContext<'w>) -> Option<Self::Item<'w>> {
         Some(Query {
             _phantom_filter: Default::default(),
-            world: world,
+            ctx,
         })
     }
 }
@@ -46,8 +50,8 @@ where
         // SAFETY: We trust that the system runner validated access to the world.
         unsafe {
             {
-                let mut state = Filter::create_state(self.world);
-                Filter::filter_entity(&mut state, self.world, entity)
+                let mut state = Filter::create_state(self.ctx.world);
+                Filter::filter_entity(&mut state, &self.ctx, entity)
             }
         }
     }
@@ -61,8 +65,8 @@ where
 mod tests {
     //! Tests here focus on valid inputs, ensuring they don't panic or UB(Which needs Miri but can be revealed via crashes)
 
-    use crate::ecs::{self, World};
     use super::*;
+    use crate::ecs::{self, World};
 
     #[test]
     fn i8_and_i16_combinations() {
@@ -85,7 +89,14 @@ mod tests {
 
         let world_ptr = WorldPtr::new(&mut world);
 
-        let query: Query<(&i8, &i16)> = unsafe { Query::fetch(world_ptr).unwrap() };
+        let query: Query<(&i8, &i16)> = unsafe {
+            Query::fetch(SystemContext {
+                world: world_ptr,
+                last_tick: None,
+                tick: 0,
+            })
+            .unwrap()
+        };
 
         assert_eq!(query.get(e0), Some((&1, &2)));
         assert_eq!(query.get(e1), None);
@@ -118,7 +129,14 @@ mod tests {
 
         let world_ptr = WorldPtr::new(&mut world);
 
-        let query: Query<(&i8, ecs::Without<i16>)> = unsafe { Query::fetch(world_ptr).unwrap() };
+        let query: Query<(&i8, ecs::Without<i16>)> = unsafe {
+            Query::fetch(SystemContext {
+                world: world_ptr,
+                last_tick: None,
+                tick: 0,
+            })
+            .unwrap()
+        };
 
         assert_eq!(query.get(e0), None);
         assert_eq!(query.get(e1).unwrap().0, &3i8);

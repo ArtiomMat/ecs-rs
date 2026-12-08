@@ -1,10 +1,14 @@
-pub use with::With;
-pub use without::Without;
+pub type With<T> = get_component_check::GetComponentCheck<T, true>;
+pub type Without<T> = get_component_check::GetComponentCheck<T, false>;
 
-pub mod query_filter;
-pub mod tuples;
-pub mod refs;
-pub mod option;
+pub type Dirty<T> = write_tick_check::WriteTickCheck<T, true>;
+pub type Clean<T> = write_tick_check::WriteTickCheck<T, false>;
+
 pub mod entity;
-pub mod with;
-pub mod without;
+pub mod get_component_check;
+pub mod option;
+pub mod query_filter;
+pub mod refs;
+pub mod tuples;
+pub mod write_tick_check;
+pub mod or;

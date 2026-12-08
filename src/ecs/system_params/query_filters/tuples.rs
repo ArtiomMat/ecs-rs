@@ -6,6 +6,7 @@ use crate::{
     ecs::{
         borrow_checker::BorrowChecker,
         entity::Entity,
+        system::context::SystemContext,
         system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr},
     },
     mem::bit_set::MultiBits,
@@ -31,14 +32,14 @@ macro_rules! generate {
 
             unsafe fn filter_entity<'w>(
                 _: &mut Self::State<'w>,
-                world: WorldPtr<'w>,
+                ctx: &SystemContext<'w>,
                 entity: Entity,
             ) -> Option<Self::Item<'w>> {
                 unsafe {
                     $(
                         let $name = {
-                            let mut state = $type::create_state(world);
-                            $type::filter_entity(&mut state, world, entity)?
+                            let mut state = $type::create_state(ctx.world);
+                            $type::filter_entity(&mut state, ctx, entity)?
                         };
                     )+
                     Some(($($name,)+))

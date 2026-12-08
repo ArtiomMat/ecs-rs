@@ -4,11 +4,8 @@ use std::{any::TypeId, collections::hash_map::Keys};
 
 use crate::{
     ecs::{
-        entity::Entity,
-        system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr},
-        world::SpawnedEntityComponent,
-    },
-    mem::bit_set::MultiBits,
+        entity::Entity, system::context::SystemContext, system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr}, world::SpawnedEntityComponent,
+    }, mem::bit_set::MultiBits,
 };
 
 impl QueryFilter for Entity {
@@ -40,7 +37,7 @@ impl QueryFilter for Entity {
 
     unsafe fn filter_entity<'w>(
         _: &mut Self::State<'w>,
-        _: WorldPtr<'w>,
+        _: &SystemContext<'w>,
         entity: Entity,
     ) -> Option<Self::Item<'w>> {
         Some(entity)

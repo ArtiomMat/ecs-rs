@@ -1,6 +1,5 @@
 use crate::ecs::{
-    borrow_checker::BorrowChecker,
-    system_params::{system_param::SystemParam, world_ptr::WorldPtr},
+    borrow_checker::BorrowChecker, system::context::SystemContext, system_params::system_param::SystemParam,
 };
 
 impl<T> SystemParam for Option<T>
@@ -13,8 +12,8 @@ where
         T::borrow(checker);
     }
 
-    unsafe fn fetch<'w>(world: WorldPtr<'w>) -> Option<Self::Item<'w>> {
+    unsafe fn fetch<'w>(ctx: SystemContext<'w>) -> Option<Self::Item<'w>> {
         // SAFETY: Assume that it knows its unsafe.
-        Some(unsafe { T::fetch(world) })
+        Some(unsafe { T::fetch(ctx) })
     }
 }

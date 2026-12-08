@@ -5,11 +5,16 @@ use std::{
 
 use crate::{ecs::entity::Entity, mem::BitSet};
 
+#[derive(Clone, Copy)]
+pub struct Ticks {
+    pub insert: usize,
+    pub write: Option<usize>,
+}
+
 pub struct Slot<T> {
     component: T,
     entity: Entity,
-    insert_tick: usize,
-    write_tick: Option<usize>,
+    ticks: Ticks,
 }
 
 pub struct ComponentStorage<T> {
@@ -39,15 +44,14 @@ impl<T> ComponentStorage<T> {
 
     pub fn insert(&mut self, entity: Entity, component: T, tick: usize) {
         if let Some(&i) = self.entity_to_slot.get(&entity) {
-            self.slots[i].insert_tick = tick;
+            self.slots[i].ticks.insert = tick;
             self.slots[i].component = component;
         } else {
             let i = self.slots.len();
             self.slots.push(Slot {
-                insert_tick: tick,
                 component: component,
                 entity: entity,
-                write_tick: None,
+                ticks: Ticks { insert: tick, write: None },
             });
             self.entity_to_slot.insert(entity, i);
             self.bitset.insert_growing(entity.index() as usize);
@@ -61,8 +65,13 @@ impl<T> ComponentStorage<T> {
 
     pub fn get_mut(&mut self, entity: Entity, tick: usize) -> Option<&mut T> {
         let i = *self.entity_to_slot.get(&entity)?;
-        self.slots[i].write_tick = Some(tick);
+        self.slots[i].ticks.write = Some(tick);
         Some(&mut self.slots[i].component)
+    }
+
+    pub fn get_ticks(&self, entity: Entity) -> Option<Ticks> {
+        let i = *self.entity_to_slot.get(&entity)?;
+        Some(self.slots[i].ticks)
     }
 
     pub fn remove(&mut self, entity: Entity) -> Option<T> {
@@ -123,18 +132,18 @@ mod tests {
 
         // Insertion without deletion so we can inspect directly
         assert_eq!(storage.slots[0].component, "Hello0");
-        assert_eq!(storage.slots[0].insert_tick, 0);
-        assert_eq!(storage.slots[0].write_tick, None);
+        assert_eq!(storage.slots[0].ticks.insert, 0);
+        assert_eq!(storage.slots[0].ticks.write, None);
         assert_eq!(storage.slots[0].entity, e[0]);
 
         assert_eq!(storage.slots[1].component, "Hello1");
-        assert_eq!(storage.slots[1].insert_tick, 1);
-        assert_eq!(storage.slots[1].write_tick, None);
+        assert_eq!(storage.slots[1].ticks.insert, 1);
+        assert_eq!(storage.slots[1].ticks.write, None);
         assert_eq!(storage.slots[1].entity, e[1]);
 
         assert_eq!(storage.slots[2].component, "Hello2");
-        assert_eq!(storage.slots[2].insert_tick, 2);
-        assert_eq!(storage.slots[2].write_tick, None);
+        assert_eq!(storage.slots[2].ticks.insert, 2);
+        assert_eq!(storage.slots[2].ticks.write, None);
         assert_eq!(storage.slots[2].entity, e[2]);
     }
 
@@ -150,8 +159,8 @@ mod tests {
         storage.insert(e[1], "Hello3".into(), 3);
 
         assert_eq!(storage.slots[1].component, "Hello3");
-        assert_eq!(storage.slots[1].insert_tick, 3);
-        assert_eq!(storage.slots[1].write_tick, None);
+        assert_eq!(storage.slots[1].ticks.insert, 3);
+        assert_eq!(storage.slots[1].ticks.write, None);
         assert_eq!(storage.slots[1].entity, e[1]);
     }
 
@@ -176,7 +185,7 @@ mod tests {
         assert_eq!(storage.slots[0].component, "Hello0");
         assert_eq!(storage.slots[1].entity, e[2]);
         assert_eq!(storage.slots[1].component, "Hello2");
-        assert_eq!(storage.slots[1].insert_tick, 2);
+        assert_eq!(storage.slots[1].ticks.insert, 2);
 
         // The map must point at the swapped slot's new position
         assert_eq!(storage.entity_to_slot[&e[0]], 0);
@@ -264,7 +273,7 @@ mod tests {
         assert_eq!(storage.get(e[3]), None);
 
         // `get` must not touch the write tick
-        assert_eq!(storage.slots[0].write_tick, None);
+        assert_eq!(storage.slots[0].ticks.write, None);
     }
 
     #[test]
@@ -279,17 +288,17 @@ mod tests {
         storage.get_mut(e[1], 10).unwrap().push_str("_modified");
 
         assert_eq!(storage.get(e[1]), Some(&"Hello1_modified".to_string()));
-        assert_eq!(storage.slots[1].write_tick, Some(10));
+        assert_eq!(storage.slots[1].ticks.write, Some(10));
         // Insert tick is untouched by writes
-        assert_eq!(storage.slots[1].insert_tick, 1);
+        assert_eq!(storage.slots[1].ticks.insert, 1);
 
         // Other slots are untouched
         assert!(storage.bitset.contains(0));
         assert_eq!(storage.slots[0].component, "Hello0");
-        assert_eq!(storage.slots[0].write_tick, None);
+        assert_eq!(storage.slots[0].ticks.write, None);
         assert!(storage.bitset.contains(1));
         assert_eq!(storage.slots[2].component, "Hello2");
-        assert_eq!(storage.slots[2].write_tick, None);
+        assert_eq!(storage.slots[2].ticks.write, None);
 
         // Never inserted
         assert!(storage.get_mut(e[3], 11).is_none());
@@ -303,10 +312,10 @@ mod tests {
         storage.insert(e[0], "Hello0".into(), 0);
 
         storage.get_mut(e[0], 5);
-        assert_eq!(storage.slots[0].write_tick, Some(5));
+        assert_eq!(storage.slots[0].ticks.write, Some(5));
 
         storage.get_mut(e[0], 8);
-        assert_eq!(storage.slots[0].write_tick, Some(8));
+        assert_eq!(storage.slots[0].ticks.write, Some(8));
     }
 
     #[test]
@@ -331,7 +340,7 @@ mod tests {
             storage.get_mut(e[2], 6).map(|s| s.clone()),
             Some("Hello2".to_string())
         );
-        assert_eq!(storage.slots[1].write_tick, Some(6));
+        assert_eq!(storage.slots[1].ticks.write, Some(6));
     }
 
     #[test]
@@ -384,8 +393,8 @@ mod tests {
         assert_eq!(storage.slots.len(), 3);
         assert_eq!(storage.slots[2].entity, e[3]);
         assert_eq!(storage.slots[2].component, "Hello3");
-        assert_eq!(storage.slots[2].insert_tick, 4);
-        assert_eq!(storage.slots[2].write_tick, None);
+        assert_eq!(storage.slots[2].ticks.insert, 4);
+        assert_eq!(storage.slots[2].ticks.write, None);
         assert_eq!(storage.entity_to_slot[&e[3]], 2);
 
         // Re-inserting the removed entity gets a fresh slot with a fresh write_tick
@@ -393,8 +402,8 @@ mod tests {
         assert_eq!(storage.slots.len(), 4);
         assert_eq!(storage.slots[3].entity, e[1]);
         assert_eq!(storage.slots[3].component, "Hello1_again");
-        assert_eq!(storage.slots[3].insert_tick, 5);
-        assert_eq!(storage.slots[3].write_tick, None);
+        assert_eq!(storage.slots[3].ticks.insert, 5);
+        assert_eq!(storage.slots[3].ticks.write, None);
         assert_eq!(storage.entity_to_slot[&e[1]], 3);
 
         // Everything is still consistent

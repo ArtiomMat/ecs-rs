@@ -1,9 +1,9 @@
 use std::marker::PhantomData;
 
 use crate::ecs::{
-    system::system::System,
     borrow_checker::BorrowChecker,
-    system_params::{system_param::SystemParam, world_ptr::WorldPtr},
+    system::{context::SystemContext, system::System},
+    system_params::{system_param::SystemParam},
 };
 
 /// Implements [`System`] for functions that take any [`SystemParam`] and
@@ -36,9 +36,9 @@ macro_rules! generate {
                 $( $type::borrow(&mut borrow_checker); )+
             }
 
-            unsafe fn run(&mut self, world: WorldPtr) -> Option<Self::Result> {
+            unsafe fn run(&mut self, ctx: SystemContext) -> Option<Self::Result> {
                 // SAFETY: Relying on validation above
-                Some(unsafe { self($( $type::fetch(world)?, )+) })
+                Some(unsafe { self($( $type::fetch(ctx)?, )+) })
             }
         }
     };

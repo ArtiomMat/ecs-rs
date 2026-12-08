@@ -1,8 +1,7 @@
 //! Implements access to globals.
 
 use crate::ecs::{
-    borrow_checker::{BorrowChecker, BorrowStorage},
-    system_params::system_param::SystemParam,
+    borrow_checker::{BorrowChecker, BorrowStorage}, system::context::SystemContext, system_params::system_param::SystemParam,
 };
 
 use super::world_ptr::WorldPtr;
@@ -19,8 +18,8 @@ where
             .unwrap_or_else(|e| panic!("Global: {}: {}", std::any::type_name::<T>(), e))
     }
 
-    unsafe fn fetch<'w>(world: WorldPtr<'w>) -> Option<Self::Item<'w>> {
-        unsafe { world.get().get_resource_storage()?.get_global() }
+    unsafe fn fetch<'w>(ctx: SystemContext<'w>) -> Option<Self::Item<'w>> {
+        unsafe { ctx.world.get().get_resource_storage()?.get_global() }
     }
 }
 
@@ -36,7 +35,7 @@ where
             .unwrap_or_else(|e| panic!("Global: {}: {}", std::any::type_name::<T>(), e))
     }
 
-    unsafe fn fetch<'w>(world: WorldPtr<'w>) -> Option<Self::Item<'w>> {
-        unsafe { world.get_mut().get_resource_storage_mut().get_global_mut() }
+    unsafe fn fetch<'w>(ctx: SystemContext<'w>) -> Option<Self::Item<'w>> {
+        unsafe { ctx.world.get_mut().get_resource_storage_mut().get_global_mut() }
     }
 }

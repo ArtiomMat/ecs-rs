@@ -6,6 +6,7 @@ use crate::{
     ecs::{
         borrow_checker::{BorrowChecker, BorrowStorage},
         entity::Entity,
+        system::context::SystemContext,
         system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr},
     },
     mem::bit_set::{MultiBits, Op},
@@ -53,7 +54,7 @@ where
 
     unsafe fn filter_entity<'w>(
         state: &mut Self::State<'w>,
-        world: WorldPtr<'w>,
+        _: &SystemContext<'w>,
         entity: Entity,
     ) -> Option<Self::Item<'w>> {
         unsafe { state.world.get().get_component::<T>(entity).ok() }
@@ -97,7 +98,7 @@ where
 
     unsafe fn filter_entity<'w>(
         state: &mut Self::State<'w>,
-        world: WorldPtr<'w>,
+        _: &SystemContext<'w>,
         entity: Entity,
     ) -> Option<Self::Item<'w>> {
         unsafe { state.world.get_mut().get_component_mut::<T>(entity).ok() }

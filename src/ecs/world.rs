@@ -11,7 +11,7 @@ use crate::{
             AnyComponentStorage, ComponentStorage, ResourceStorage,
             resource_storage::AnyResourceStorage,
         },
-        system::System,
+        system::{System, context::SystemContext},
         system_params::world_ptr::WorldPtr,
     },
     mem::gen_bit_set::GenBitSet,
@@ -211,12 +211,24 @@ impl World {
     {
         S::borrow_check();
 
-        let local = self
+        let last_tick = self
             .get_resource_storage_mut::<RanSystemResource>()
-            .get_or_insert::<S>(|| Default::default());
+            .get_or_insert::<S>(|| Default::default())
+            .last_tick;
 
-        let ptr = WorldPtr::new(self);
-        unsafe { sys.run(ptr) }
+        let ctx = SystemContext {
+            world: WorldPtr::new(self),
+            last_tick: last_tick,
+            tick: self.tick_count,
+        };
+        let result = unsafe { sys.run(ctx) };
+
+        self.get_resource_storage_mut::<RanSystemResource>()
+            .get_mut::<S>()
+            .expect("Added above")
+            .last_tick = Some(self.tick_count);
+
+        result
     }
 
     pub fn tick(&mut self) {

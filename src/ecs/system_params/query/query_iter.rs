@@ -34,6 +34,7 @@ where
     ) -> &'w ComponentStorage<SpawnedEntityComponent> {
         unsafe {
             query
+                .ctx
                 .world
                 .get()
                 .get_component_storage::<SpawnedEntityComponent>()
@@ -44,13 +45,13 @@ where
     pub fn new(query: &'a Query<'w, Filter>) -> Self {
         // SAFETY: No aliasing
         let driver = unsafe {
-            Filter::get_driver(query.world)
+            Filter::get_driver(query.ctx.world)
                 .unwrap_or(Self::get_valid_entity_component_storage(query).entities())
         };
 
         let mut bits = MultiBits::new();
         // SAFETY: No aliasing
-        unsafe { Filter::push_bitset(query.world, &mut bits) };
+        unsafe { Filter::push_bitset(query.ctx.world, &mut bits) };
         if bits.pushed_count() == 0 {
             bits.push(
                 unsafe { Self::get_valid_entity_component_storage(query).bitset() },
@@ -89,7 +90,7 @@ where
             Startegy::BitSet(bits) => bits.next().and_then(|b| {
                 // If the return value is None then we should have reached a stale bit resulting from a Difference or something.
                 // This will just propagate, we are fine.
-                unsafe { self.query.world.get().index_to_entity(b) }
+                unsafe { self.query.ctx.world.get().index_to_entity(b) }
             }),
         }?;
 
@@ -108,7 +109,11 @@ mod tests {
     //! - We always return matching entities.
     //! - We never return non-matching entities.
 
-    use crate::ecs::{World, system_params::{system_param::SystemParam, world_ptr::WorldPtr}};
+    use crate::ecs::{
+        World,
+        system::context::SystemContext,
+        system_params::{system_param::SystemParam, world_ptr::WorldPtr},
+    };
 
     use super::*;
 
@@ -117,7 +122,14 @@ mod tests {
         let mut world = World::new();
 
         let world_ptr = WorldPtr::new(&mut world);
-        let query: Query<(&i8, &i16)> = unsafe { Query::fetch(world_ptr).unwrap() };
+        let query: Query<(&i8, &i16)> = unsafe {
+            Query::fetch(SystemContext {
+                world: world_ptr,
+                last_tick: None,
+                tick: 0,
+            })
+            .unwrap()
+        };
         let mut iter = QueryIter::new(&query);
 
         assert_eq!(iter.next(), None)
@@ -137,20 +149,33 @@ mod tests {
         // Add i16 only to even entities, and always add i8
         for i in 0..MOST_ENTITIES {
             if i % 2 == 0 {
-                world.insert_component(world.index_to_entity(i).unwrap(), 0i16).unwrap();
+                world
+                    .insert_component(world.index_to_entity(i).unwrap(), 0i16)
+                    .unwrap();
             }
-            world.insert_component(world.index_to_entity(i).unwrap(), 0i8).unwrap();
+            world
+                .insert_component(world.index_to_entity(i).unwrap(), 0i8)
+                .unwrap();
         }
 
         // Remove i16 ranging from LESS_ENTITIES to MOST_ENTITIES
         for i in LESS_ENTITIES..MOST_ENTITIES {
             if i % 2 == 0 {
-                world.remove_component::<i16>(world.index_to_entity(i).unwrap()).unwrap();
+                world
+                    .remove_component::<i16>(world.index_to_entity(i).unwrap())
+                    .unwrap();
             }
         }
 
         let world_ptr = WorldPtr::new(&mut world);
-        let query: Query<(&i8, &i16, Entity)> = unsafe { Query::fetch(world_ptr).unwrap() };
+        let query: Query<(&i8, &i16, Entity)> = unsafe {
+            Query::fetch(SystemContext {
+                world: world_ptr,
+                last_tick: None,
+                tick: 0,
+            })
+            .unwrap()
+        };
         let iter = QueryIter::new(&query);
 
         // NOTE: We may fail here because we chose the hashmap driver method

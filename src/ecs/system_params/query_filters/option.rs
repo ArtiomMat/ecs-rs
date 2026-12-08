@@ -3,7 +3,7 @@
 use std::{any::TypeId, collections::hash_map::Keys};
 
 use crate::{ecs::{
-    borrow_checker::BorrowChecker, entity::Entity, system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr}, world::SpawnedEntityComponent,
+    borrow_checker::BorrowChecker, entity::Entity, system::context::SystemContext, system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr}, world::SpawnedEntityComponent,
 }, mem::bit_set::MultiBits};
 
 impl<T> QueryFilter for Option<T>
@@ -40,11 +40,11 @@ where
 
     unsafe fn filter_entity<'w>(
         state: &mut Self::State<'w>,
-        world: WorldPtr<'w>,
+        ctx: &SystemContext<'w>,
         entity: Entity,
     ) -> Option<Self::Item<'w>> {
         // Option always succeeds, it is up to T to decide the inner option.
 
-        Some(unsafe { T::filter_entity(state, world, entity) })
+        Some(unsafe { T::filter_entity(state, ctx, entity) })
     }
 }

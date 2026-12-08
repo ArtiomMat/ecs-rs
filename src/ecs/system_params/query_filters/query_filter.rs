@@ -1,7 +1,7 @@
 use std::collections::hash_map::Keys;
 
 use crate::{
-    ecs::{borrow_checker::BorrowChecker, entity::Entity, system_params::world_ptr::WorldPtr}, mem::bit_set::MultiBits,
+    ecs::{borrow_checker::BorrowChecker, entity::Entity, system::context::SystemContext, system_params::world_ptr::WorldPtr}, mem::bit_set::MultiBits,
 };
 
 /// A trait that anything that can be a `Filter` in `Query<Filter>` must implement.
@@ -13,7 +13,7 @@ pub trait QueryFilter {
     type State<'w>;
     type Item<'w>;
 
-    /// Inserts all its borrows here
+    /// Inserts all its borrows into `checker`.
     fn borrow(checker: &mut BorrowChecker);
 
     unsafe fn create_state<'w>(world: WorldPtr<'w>) -> Self::State<'w>;
@@ -49,7 +49,7 @@ pub trait QueryFilter {
 
     unsafe fn filter_entity<'w>(
         state: &mut Self::State<'w>,
-        world: WorldPtr<'w>,
+        world: &SystemContext<'w>,
         entity: Entity,
     ) -> Option<Self::Item<'w>>;
 }

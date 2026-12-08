@@ -28,7 +28,7 @@ struct Camera {
 
 fn check_enemy_and_player(
     camera: &mut Camera,
-    players: ecs::Query<(&PlayerTag, &Glyph)>,
+    players: ecs::Query<(&PlayerTag, ecs::Dirty<Glyph>)>,
     enemies: ecs::Query<(&EnemyTag, &Glyph)>,
 ) {
     log::debug!("{}", camera.x);

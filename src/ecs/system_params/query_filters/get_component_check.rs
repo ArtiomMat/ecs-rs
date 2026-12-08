@@ -4,29 +4,26 @@ use std::{any::TypeId, collections::hash_map::Keys, marker::PhantomData};
 
 use crate::{
     ecs::{
-        borrow_checker::BorrowChecker,
-        entity::Entity,
-        system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr},
-    },
-    mem::bit_set::{MultiBits, Op},
+        borrow_checker::BorrowChecker, entity::Entity, system::context::SystemContext, system_params::{query_filters::query_filter::QueryFilter, world_ptr::WorldPtr},
+    }, mem::bit_set::{MultiBits, Op},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct With<T>(PhantomData<T>);
+pub struct GetComponentCheck<T, const WITH: bool>(PhantomData<T>);
 
-impl<T> QueryFilter for With<T>
+impl<T, const WITH: bool> QueryFilter for GetComponentCheck<T, WITH>
 where
     T: 'static,
 {
     type State<'w> = ();
 
-    type Item<'w> = With<T>;
+    type Item<'w> = GetComponentCheck<T, WITH>;
 
     fn borrow(_: &mut BorrowChecker) {
         // There is no way to access T
     }
 
-    unsafe fn create_state<'w>(world: WorldPtr<'w>) -> Self::State<'w> {
+    unsafe fn create_state<'w>(_: WorldPtr<'w>) -> Self::State<'w> {
         ()
     }
 
@@ -48,12 +45,13 @@ where
     }
 
     unsafe fn filter_entity<'w>(
-        state: &mut Self::State<'w>,
-        world: WorldPtr<'w>,
+        _: &mut Self::State<'w>,
+        ctx: &SystemContext<'w>,
         entity: Entity,
     ) -> Option<Self::Item<'w>> {
-        if unsafe { world.get().get_component::<T>(entity).is_ok() } {
-            Some(With(PhantomData))
+        let with = unsafe { ctx.world.get().get_component::<T>(entity).is_ok() };
+        if WITH == with {
+            Some(Self(PhantomData))
         } else {
             None
         }
