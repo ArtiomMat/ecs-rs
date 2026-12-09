@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+# Video
+winit = { version = "0.30.13", features = ["rwh_06"] }
+ash = "0.38.0"
+ash-window = "0.13.0"
 # Data Structures
 smallvec = "1.16.6"
 # Errors

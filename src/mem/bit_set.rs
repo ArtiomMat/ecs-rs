@@ -90,7 +90,9 @@ impl BitSet {
         );
 
         // SAFETY: Asserted invariant.
-        unsafe  {self.set_unchecked(bit, value);}
+        unsafe {
+            self.set_unchecked(bit, value);
+        }
     }
 
     /// Sets `bit` to 1.
@@ -176,6 +178,26 @@ pub struct MultiBitsPart<'a> {
     op: Op,
 }
 
+/// A part can be either of:
+/// - A single operation + set reference, like `last_result AND x`.
+/// - A declaration of multiple singles, like `last_result AND (a NAND c OR d)`.
+///
+/// Both are expressed a bit compactly to optimize for `SmallVec`.
+pub enum MultiBitsPart2<'a> {
+    /// The basic next instruction
+    Single { op: Op, set: &'a BitSet },
+    /// A compound part is made of multiple parts that first need to be
+    /// calculated.
+    Compound {
+        /// Operation done on the compound's result.
+        op: Op,
+        /// First set in the compound part.
+        first: &'a BitSet,
+        /// How many `Single` are in the compound part.
+        rest_count: u8,
+    },
+}
+
 /// # Behavior
 /// - *Lazily* applies operations on the sets.
 /// - You may dynamically push additional sets, under the hood we
@@ -183,11 +205,13 @@ pub struct MultiBitsPart<'a> {
 /// - If sets of different sizes are pushed the biggest length is
 /// chosen, smaller sets will be *virtually* padded with 0.
 pub struct MultiBits<'a> {
-    parts: SmallVec<[MultiBitsPart<'a>; 8]>,
+    parts: SmallVec<[MultiBitsPart2<'a>; 8]>,
     /// Bit index shared for all bitsets
     bit_index: usize,
     /// The value of the current block cached after operations
     current_block: Block,
+    /// The current compound block
+    compound_block: Block,
     /// The maximum capacity from all the sets
     max_capacity: usize,
 }
@@ -198,6 +222,7 @@ impl<'a> MultiBits<'a> {
             parts: SmallVec::new(),
             bit_index: 0,
             current_block: 0,
+            compound_block: 0,
             max_capacity: 0,
         }
     }
@@ -211,7 +236,6 @@ impl<'a> MultiBits<'a> {
     pub fn max_capacity(&self) -> usize {
         self.max_capacity
     }
-
 
     /// As if you are iterating over the ones in the set.
     pub fn ones(set: &'a BitSet) -> Self {
@@ -227,12 +251,32 @@ impl<'a> MultiBits<'a> {
         bits
     }
 
+    fn push_part(&mut self, part: MultiBitsPart2<'a>) {
+        let set_capacity = match &part {
+            MultiBitsPart2::Single { set, .. } => set.capacity(),
+            MultiBitsPart2::Compound { first, .. } => first.capacity(),
+        };
+        if self.max_capacity < set_capacity {
+            self.max_capacity = set_capacity;
+        }
+        self.parts.push(part);
+    }
+
     /// If this is the first then `op` happens on a virtual all-ones set.
     pub fn push(&mut self, set: &'a BitSet, op: Op) {
-        if self.max_capacity < set.capacity {
-            self.max_capacity = set.capacity;
+        self.push_part(MultiBitsPart2::Single { set, op });
+    }
+
+    pub fn push_compound(&mut self, op: Op, first: &'a BitSet, rest: &[(Op, &'a BitSet)]) {
+        self.push_part(MultiBitsPart2::Compound {
+            first,
+            op,
+            rest_count: rest.len().try_into().expect("Why would you need >255 rest???"),
+        });
+
+        for (op, set) in rest {
+            self.push(set, *op);
         }
-        self.parts.push(MultiBitsPart { set, op });
     }
 
     // If `self.bit_index` is out of range for any of the sets it is considered 0, we do not panic.
@@ -241,14 +285,23 @@ impl<'a> MultiBits<'a> {
 
         self.current_block = !0;
 
-        for &MultiBitsPart { set, op } in self.parts.iter() {
-            // If the block doesn't exist in this set we default to 0, we assume all bits outside capacity are 0.
-            let part_block = set.blocks.get(block_index).cloned().unwrap_or(0);
+        for part in self.parts.iter() {
+            match part {
+                MultiBitsPart2::Single { set, op } => {
+                    // If the block doesn't exist in this set we default to 0, we assume all bits outside capacity are 0.
+                    let part_block = set.blocks.get(block_index).cloned().unwrap_or(0);
 
-            match op {
-                Op::Union => self.current_block |= part_block,
-                Op::Difference => self.current_block &= !part_block,
-                Op::Intersection => self.current_block &= part_block,
+                    match op {
+                        Op::Union => self.current_block |= part_block,
+                        Op::Difference => self.current_block &= !part_block,
+                        Op::Intersection => self.current_block &= part_block,
+                    }
+                },
+                MultiBitsPart2::Compound {
+                    op,
+                    first: first_set,
+                    rest_count,
+                } => {}
             }
         }
     }
