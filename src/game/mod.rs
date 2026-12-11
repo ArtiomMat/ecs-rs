@@ -63,7 +63,7 @@ impl Game {
         let asset = loader.load::<String>("Cargo.lock");
         let asset = loader.load::<String>("Cargo.lock");
         let asset = loader.load::<String>("Cargo.lock");
-        let asset = loader.load::<String>("Cargo.lock");
+        let asset = loader.load::<String>(".gitignore");
 
         let v = asset.get();
         log::info!("Asset before waiting: {:?}", v);

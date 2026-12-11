@@ -1,22 +1,21 @@
 use std::{io::BufRead, thread, time::Duration};
 
 use winit::{
-    application::ApplicationHandler,
-    dpi::LogicalSize,
-    event::WindowEvent,
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    window::{Window, WindowId},
+    application::ApplicationHandler, dpi::LogicalSize, event::WindowEvent, event_loop::{ActiveEventLoop, ControlFlow, EventLoop}, raw_window_handle::{HasDisplayHandle, HasWindowHandle}, window::{Window, WindowId},
 };
 
-use crate::{amn::{FsStreamer, ParseError, Parser}, game::Game};
+use crate::{
+    amn::{FsStreamer, ParseError, Parser},
+    game::Game,
+};
 
 mod amn;
 mod core;
 mod ecs;
+mod game;
 mod hawk;
 mod mem;
 mod sync;
-mod game;
 
 #[derive(Debug, Clone, Copy)]
 struct Health(f32);
@@ -120,13 +119,17 @@ impl ApplicationHandler for App {
 
         match event_loop.create_window(attrib) {
             // TODO: On web we need to use the spawn_local thingy
-            Ok(window) => match Game::new() {
-                Ok(g) => self.game = Some(g),
-                Err(e) => {
-                    log::error!("Failed to initialize game: {}", e);
-                    event_loop.exit();
-                },
-            },
+            Ok(window) => {
+                hawk::GpuDevice::new(event_loop.display_handle().unwrap(), window.window_handle().unwrap()).unwrap();
+
+                match Game::new() {
+                    Ok(g) => self.game = Some(g),
+                    Err(e) => {
+                        log::error!("Failed to initialize game: {}", e);
+                        event_loop.exit();
+                    }
+                }
+            }
             Err(e) => {
                 log::error!("Failed to create window: {}", e);
                 event_loop.exit();

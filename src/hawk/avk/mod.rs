@@ -1,1 +1,1 @@
-//! Utilities over ash.
+//! Utilities on top of ash ash.
