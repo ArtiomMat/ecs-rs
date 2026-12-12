@@ -1,8 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 // use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 use crate::{
-    hawk::{F32Color, Frame},
-    video::window::WgpuSurfaceCompatible,
+    hawk::{Frame, camera_shared::CameraShared}, video::window::WgpuSurfaceCompatible,
 };
 
 #[derive(thiserror::Error, Debug)]
@@ -28,6 +27,8 @@ pub struct GpuDevice {
 
     pub(super) config: wgpu::SurfaceConfiguration,
     needs_reconfigure: bool,
+
+    camera_shared: OnceLock<CameraShared>,
 
     last_error: Arc<Mutex<Option<Error>>>,
 }
@@ -119,18 +120,8 @@ impl GpuDevice {
             config,
             needs_reconfigure: true,
             last_error,
+            camera_shared: OnceLock::new(),
         })
-    }
-
-    fn with_validation_scope<R>(&self, f: impl FnOnce(&GpuDevice) -> R) -> Result<R, Error> {
-        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-
-        let r = f(self);
-
-        match pollster::block_on(scope.pop()) {
-            None => Ok(r),
-            Some(e) => Err(e.into()),
-        }
     }
 
     pub fn last_error(&self) -> Option<Error> {
@@ -180,5 +171,20 @@ impl GpuDevice {
         self.config.width = size[0];
         self.config.height = size[1];
         self.needs_reconfigure = true;
+    }
+
+    pub(super) fn with_validation_scope<R>(&self, f: impl FnOnce(&GpuDevice) -> R) -> Result<R, Error> {
+        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+
+        let r = f(self);
+
+        match pollster::block_on(scope.pop()) {
+            None => Ok(r),
+            Some(e) => Err(e.into()),
+        }
+    }
+
+    pub(super) fn camera_shared(&self) -> &CameraShared {
+        self.camera_shared.get_or_init(|| CameraShared::new(self))
     }
 }

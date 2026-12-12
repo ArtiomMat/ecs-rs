@@ -1,26 +1,22 @@
-use smallvec::SmallVec;
-
 use crate::hawk::GpuDevice;
 
 /// Contains information
 pub struct Frame<'r> {
     pub(super) gpu: &'r GpuDevice,
-    pub(super) command_buffers: SmallVec<[wgpu::CommandBuffer; 4]>,
-    pub(super) surface_texture: wgpu::SurfaceTexture,
-    pub(super) surface_texture_view: wgpu::TextureView,
+    pub(super) texture: wgpu::SurfaceTexture,
+    pub(super) texture_view: wgpu::TextureView,
 }
 
 impl<'r> Frame<'r> {
-    pub(super) fn new(gpu: &'r GpuDevice, surface_texture: wgpu::SurfaceTexture) -> Self {
-        let surface_texture_view = surface_texture
+    pub(super) fn new(gpu: &'r GpuDevice, texture: wgpu::SurfaceTexture) -> Self {
+        let texture_view = texture
             .texture
             .create_view(&Default::default())
             .into();
         Self {
             gpu,
-            command_buffers: SmallVec::new(),
-            surface_texture,
-            surface_texture_view,
+            texture,
+            texture_view,
         }
     }
 
@@ -34,7 +30,7 @@ impl<'r> Frame<'r> {
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("clear"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.surface_texture_view,
+                    view: &self.texture_view,
                     depth_slice: None, // required field in recent wgpu
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -54,7 +50,7 @@ impl<'r> Frame<'r> {
             });
         } // pass dropped here, which ends it
 
-        self.gpu.queue.submit(std::iter::once(encoder.finish()));
-        self.gpu.queue.present(self.surface_texture);
+        self.gpu.queue.submit([encoder.finish()]);
+        self.gpu.queue.present(self.texture);
     }
 }
