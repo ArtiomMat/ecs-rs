@@ -5,9 +5,8 @@ edition = "2024"
 
 [dependencies]
 # Video
-winit = { version = "0.30.13", features = ["rwh_06"] }
-ash = "0.38.0"
-ash-window = "0.13.0"
+winit = "0.30.13"
+wgpu = "31.0.1"
 # Data Structures
 smallvec = "1.16.6"
 # Errors
@@ -20,6 +19,8 @@ log = { version = "0.4.29", features = [
 fern = { version = "0.7", features = [
     "colored"
 ] }
+# Async
+pollster = "0.3"
 
 [target.'cfg(loom)'.dependencies]
 loom = "0.7"

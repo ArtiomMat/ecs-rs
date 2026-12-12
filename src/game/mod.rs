@@ -1,9 +1,11 @@
-use std::{io::BufRead, thread, time::Duration};
+use std::{io::BufRead, sync::Arc, thread, time::Duration};
 
-
-use crate::{amn::{self, FsStreamer, ParseError, Parser}, ecs};
-
-pub struct Game {}
+use crate::{
+    amn::{self, FsStreamer, ParseError, Parser},
+    ecs,
+    hawk::{self, GpuDevice},
+    video::{self, Window},
+};
 
 #[derive(Debug, Clone, Copy)]
 struct Health(f32);
@@ -50,9 +52,16 @@ impl Parser for StringParser {
     type Parsed = String;
 }
 
+pub struct Game {
+    gpu: GpuDevice,
+    window: Arc<Window>,
+}
+
 impl Game {
-    pub fn new() -> anyhow::Result<Self> {
+    pub fn new(window: Arc<Window>) -> anyhow::Result<Self> {
         let mut loader = amn::Loader::new()?;
+
+        let gpu = hawk::GpuDevice::new(window.clone(), window.size())?;
 
         loader.push_streamer(FsStreamer::new("./"));
 
@@ -87,6 +96,20 @@ impl Game {
 
         world.run_system(check_enemy_and_player).unwrap();
 
-        Ok(Self{})
+        Ok(Self { gpu, window })
+    }
+
+    pub fn handle_engine_event(&mut self, event: video::Event) {
+        match event {
+            video::Event::Quit => {}
+            video::Event::Resize(size) => self.gpu.resize(size),
+            video::Event::Draw => {
+                if let Some(frame) = self.gpu.begin_frame().expect("Failed to begin frame") {
+                    frame.end();
+                };
+
+                self.window.refresh();
+            }
+        }
     }
 }

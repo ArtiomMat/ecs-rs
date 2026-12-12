@@ -1,12 +1,18 @@
-use std::{io::BufRead, thread, time::Duration};
+use std::{io::BufRead, sync::Arc, thread, time::Duration};
 
 use winit::{
-    application::ApplicationHandler, dpi::LogicalSize, event::WindowEvent, event_loop::{ActiveEventLoop, ControlFlow, EventLoop}, raw_window_handle::{HasDisplayHandle, HasWindowHandle}, window::{Window, WindowId},
+    application::ApplicationHandler,
+    dpi::LogicalSize,
+    event::WindowEvent,
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    raw_window_handle::{HasDisplayHandle, HasWindowHandle},
+    window::WindowId,
 };
 
 use crate::{
     amn::{FsStreamer, ParseError, Parser},
     game::Game,
+    video::Window,
 };
 
 mod amn;
@@ -16,6 +22,7 @@ mod game;
 mod hawk;
 mod mem;
 mod sync;
+mod video;
 
 #[derive(Debug, Clone, Copy)]
 struct Health(f32);
@@ -113,16 +120,15 @@ struct App {
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        let attrib = Window::default_attributes()
+        let attrib = winit::window::Window::default_attributes()
             .with_resizable(true)
             .with_inner_size(LogicalSize::new(300, 300));
 
         match event_loop.create_window(attrib) {
             // TODO: On web we need to use the spawn_local thingy
             Ok(window) => {
-                hawk::GpuDevice::new(event_loop.display_handle().unwrap(), window.window_handle().unwrap()).unwrap();
-
-                match Game::new() {
+                let window = Arc::new(Window::new(window));
+                match Game::new(window) {
                     Ok(g) => self.game = Some(g),
                     Err(e) => {
                         log::error!("Failed to initialize game: {}", e);
@@ -149,12 +155,16 @@ impl ApplicationHandler for App {
 
         match event {
             WindowEvent::CloseRequested => {
+                game.handle_engine_event(video::Event::Quit);
                 event_loop.exit();
             }
-            WindowEvent::Resized(size) => {}
+            WindowEvent::Resized(size) => {
+                game.handle_engine_event(video::Event::Resize([size.width, size.height]));
+            }
             WindowEvent::RedrawRequested => {
                 // TODO: Remove, for now it emulates vsync
                 thread::sleep(Duration::from_millis(33));
+                game.handle_engine_event(video::Event::Draw);
             }
             _ => {}
         }
