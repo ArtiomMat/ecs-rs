@@ -22,6 +22,11 @@ fern = { version = "0.7", features = [
 ] }
 # Async
 pollster = "0.3"
+# Math
+glam = { version = "0.33.0", features = [
+    "bytemuck"
+] }
+fastrand = "2.4.1"
 
 [target.'cfg(loom)'.dependencies]
 loom = "0.7"

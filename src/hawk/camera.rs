@@ -6,6 +6,7 @@ pub struct Renderer<'camera, 'gpu> {
     keep_lights: bool,
 }
 
+#[derive(Default)]
 pub struct RenderCommands {
     solids: Vec<String>,
 }
@@ -29,6 +30,12 @@ pub struct Camera {
 }
 
 impl Camera {
+    pub fn new() -> Self {
+        Self {
+            render_commands: Default::default(),
+        }
+    }
+
     /// Can be called multiple times, e.g. once for the world and once for view-models.
     pub fn render(&mut self, frame: &Frame, clear: bool, f: impl FnOnce(&mut Renderer)) {
         let gpu = frame.gpu;

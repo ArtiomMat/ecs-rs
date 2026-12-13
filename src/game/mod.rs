@@ -100,7 +100,7 @@ impl Game {
         Ok(Self {
             gpu,
             window,
-            camera: Camera {},
+            camera: Camera::new(),
         })
     }
 

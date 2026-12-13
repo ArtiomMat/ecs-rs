@@ -15,6 +15,7 @@ use crate::{
     video::Window,
 };
 
+mod mlib;
 mod amn;
 mod core;
 mod ecs;

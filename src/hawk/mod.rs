@@ -1,3 +1,5 @@
+//! # Hawk
+//!
 //! Hawk is AVE's rendering engine built on top of Vulkan 1.3.
 
 pub use frame::Frame;
