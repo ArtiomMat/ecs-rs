@@ -99,7 +99,17 @@ where
 
     /// Returns `true` if succeeded, `false` if the bit doesn't exist.
     #[must_use]
-    pub fn deref(&self, bit: GenBit) -> bool {
+    pub fn increment_refcount(&self, bit: GenBit) -> bool {
+        let Some(slot) = self.get_slot(bit) else {
+            return false;
+        };
+        _ = slot.refs.fetch_add(1, Ordering::AcqRel);
+        true
+    }
+
+    /// Returns `true` if succeeded, `false` if the bit doesn't exist.
+    #[must_use]
+    pub fn decrement_refcount(&self, bit: GenBit) -> bool {
         let Some(slot) = self.get_slot(bit) else {
             return false;
         };

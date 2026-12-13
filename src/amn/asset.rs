@@ -3,7 +3,10 @@ use std::{
     sync::{self, Arc},
 };
 
-use crate::{amn::{parser::ParseError, storage::Storage, streamer::StreamError}, mem::GenBit};
+use crate::{
+    amn::{parser::ParseError, storage::Storage, streamer::StreamError},
+    mem::GenBit,
+};
 
 #[derive(thiserror::Error, Debug, Clone)]
 pub enum Error {
@@ -17,7 +20,14 @@ pub enum Error {
     Parse(ParseError),
 }
 
-/// An asset is a wrapper for
+/// An asset is slightly similar [`sync::Weak<T>`] even though its
+/// API and implementation details are very different.
+///
+/// It is weak, in the sense that if its loader dies so does its storage,
+/// you can no longer read it and it is considered an "orphan" :(
+///
+/// That said, as long as you have an instance of it alive, then you have
+/// the guarantee that its memory will remain stable in its storage.
 pub struct Asset<T>
 where
     T: Send + Sync + 'static,
@@ -53,7 +63,7 @@ where
             // - At the time of handing the pointer no one else must mutate the asset.
             //   The only time it may be mutated is during eviction(after all assets
             //   pointing to it die).
-            let slot = unsafe {ptr.as_ref_unchecked() }
+            let slot = unsafe { ptr.as_ref_unchecked() }
                 .as_ref()
                 .expect("We are alive so it too must be Some");
             let state = slot.state.get().ok_or(Error::Loading)?;
@@ -85,7 +95,29 @@ where
 {
     fn drop(&mut self) {
         if let Some(storage) = self.storage.upgrade() {
-            _ = storage.deref(self.bit);
+            _ = storage.decrement_refcount(self.bit);
+        }
+    }
+}
+
+impl<T> Clone for Asset<T>
+where
+    T: Send + Sync + 'static,
+{
+    /// If the storage is still alive the reference count is incremented.
+    /// Otherwise if it isn't then
+    fn clone(&self) -> Self {
+        // TODO: Figure out if it keeps the invariant.
+        //       I wonder about whether ABA-style issues are possible here
+        //       or just if in general the invariant can be broken due to scheduling.
+        if let Some(storage) = self.storage.upgrade() {
+            _ = storage.increment_refcount(self.bit);
+        }
+
+        Self {
+            _phantom: PhantomData,
+            bit: self.bit,
+            storage: self.storage.clone(),
         }
     }
 }

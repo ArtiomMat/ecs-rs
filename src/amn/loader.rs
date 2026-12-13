@@ -49,11 +49,14 @@ impl SharedLoader {
 pub struct Loader {
     workers: Vec<std::thread::JoinHandle<worker::Result>>,
     shared: Arc<SharedLoader>,
-    // TODO: Expand to SharedLoader later when parsers will want to also load.
+    // TODO: Expand to SharedLoader later when parsers will want to also load assets internally.
     worker_jobs: SyncSender<WorkerJob>,
 }
 
 impl Loader {
+    // TODO: Add store(path: String, data: T) which stores it into an asset for when assets
+    //       are generated at runtime, very useful.
+
     pub fn new() -> Result<Self, NewError> {
         let (job_sender, job_receiver) = sync_channel(256);
         let shared = Arc::new(SharedLoader::default());
