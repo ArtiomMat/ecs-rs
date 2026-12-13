@@ -3,10 +3,15 @@
 pub use frame::Frame;
 pub use gpu_device::GpuDevice;
 pub use color::F32Color;
+pub use mesh::Mesh;
+pub use object::Object;
 
 pub mod color;
 pub mod frame;
 pub mod gpu_device;
 pub mod camera;
+pub mod mesh;
+pub mod object;
+
 mod camera_shared;
 mod agpu;

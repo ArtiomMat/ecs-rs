@@ -53,4 +53,8 @@ where
         let start = Self::T_SIZE * i;
         queue.write_buffer(&self.buf, start, bytes_of(data));
     }
+
+    pub fn len(&self) -> usize {
+        self.buf.size() as usize
+    }
 }

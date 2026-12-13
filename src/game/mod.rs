@@ -1,7 +1,10 @@
 use std::{io::BufRead, sync::Arc, thread, time::Duration};
 
 use crate::{
-    amn::{self, FsStreamer, ParseError, Parser}, ecs, hawk::{self, GpuDevice, camera::Camera}, video::{self, Window},
+    amn::{self, FsStreamer, ParseError, Parser},
+    ecs,
+    hawk::{self, GpuDevice, camera::Camera},
+    video::{self, Window},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -94,7 +97,11 @@ impl Game {
 
         world.run_system(check_enemy_and_player).unwrap();
 
-        Ok(Self { gpu, window, camera: Camera{} })
+        Ok(Self {
+            gpu,
+            window,
+            camera: Camera {},
+        })
     }
 
     pub fn handle_engine_event(&mut self, event: video::Event) {
@@ -103,7 +110,10 @@ impl Game {
             video::Event::Resize(size) => self.gpu.resize(size),
             video::Event::Draw => {
                 if let Some(frame) = self.gpu.begin_frame().expect("Failed to begin frame") {
-                    self.camera.render(&frame);
+                    self.camera.render(&frame, true, |r| {
+                        r.carry_lights();
+                    });
+                    self.camera.render(&frame, false, |r| {});
                     frame.end();
                 };
 
