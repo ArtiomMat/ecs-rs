@@ -3,16 +3,25 @@ use std::{ops::Range, ops::RangeBounds};
 use wgpu::BufferAddress;
 
 /// Can only resize up, and is actually comprised of a list of buffers.
+/// Geometric growth is avoided right now for simplicity.
 ///
 /// WebGPU cannot represent this concept by itself, and it is necessary
 /// to make guarantees on memory stability in VRAM.
-pub struct StableBuffer<const CHUNK_SIZE: u64 = 4096> {
-    device: wgpu::Device,
+pub struct StableBuffer<const CHUNK_SIZE: u64 = 8192> {
     usages: wgpu::BufferUsages,
+    len: usize,
     chunks: Vec<wgpu::Buffer>,
 }
 
 impl<const CHUNK_SIZE: u64> StableBuffer<CHUNK_SIZE> {
+    pub fn capacity(&self) -> usize {
+        self.chunks.len() * CHUNK_SIZE as usize
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
     fn buffer_at(&self, offset: wgpu::BufferAddress) -> &wgpu::Buffer {
         &self.chunks[(offset / CHUNK_SIZE) as usize]
     }
@@ -45,11 +54,11 @@ impl<const CHUNK_SIZE: u64> StableBuffer<CHUNK_SIZE> {
         self.offset_at(start)..self.offset_at(end)
     }
 
-    pub fn new(device: wgpu::Device, usages: wgpu::BufferUsages) -> Self {
+    pub fn new(usages: wgpu::BufferUsages) -> Self {
         Self {
             chunks: Vec::new(),
             usages,
-            device,
+            len: 0,
         }
     }
 
@@ -72,13 +81,17 @@ impl<const CHUNK_SIZE: u64> StableBuffer<CHUNK_SIZE> {
         self.buffer_at(start).slice(self.bounds_at(bounds))
     }
 
-    pub fn resize(&mut self) {
-        // TODO:
-        let chunk = self.device.create_buffer(&wgpu::wgt::BufferDescriptor {
-            label: None,
-            size: CHUNK_SIZE,
-            usage: self.usages,
-            mapped_at_creation: false,
-        });
+    /// A smaller size is a no-op.
+    pub fn extend(&mut self, device: &wgpu::Device, len: usize) {
+        while self.capacity() < len {
+            let chunk = device.create_buffer(&wgpu::wgt::BufferDescriptor {
+                label: None,
+                size: CHUNK_SIZE,
+                usage: self.usages,
+                mapped_at_creation: false,
+            });
+            self.chunks.push(chunk);
+        }
+        self.len = len;
     }
 }

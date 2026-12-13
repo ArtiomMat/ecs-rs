@@ -1,6 +1,4 @@
-use wgpu::naga::compact::KeepUnused::No;
-
-use crate::hawk::GpuDevice;
+use crate::hawk::{GpuDevice, agpu};
 
 /// State shared between all cameras. Sitting in the [`GpuDevice`] structure
 /// for all cameras to access when they need it.
@@ -9,15 +7,17 @@ pub struct CameraShared {
     solid_pipeline: wgpu::RenderPipeline,
     // /// Transparent/blended object pipeline
     // glass_pipeline: wgpu::RenderPipeline,
+    /// Object bind group uniforms live here
+    object_uniforms: agpu::StableBuffer,
 }
 
 impl CameraShared {
     pub fn new(gpu: &GpuDevice) -> Self {
-        let vertex_module = gpu
+        let shader_module = gpu
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("solid"),
-                source: wgpu::ShaderSource::Wgsl("Hello".into()),
+                source: wgpu::ShaderSource::Wgsl(include_str!("agpu/solid.wgsl").into()),
             });
 
         let solid_pipeline = gpu
@@ -26,7 +26,7 @@ impl CameraShared {
                 label: Some("solid_pipeline"),
                 layout: None,
                 vertex: wgpu::VertexState {
-                    module: &vertex_module,
+                    module: &shader_module,
                     entry_point: Some("vs_main"),
                     compilation_options: Default::default(),
                     buffers: &[Some(wgpu::VertexBufferLayout {
@@ -39,10 +39,19 @@ impl CameraShared {
                         }],
                     })],
                 },
-                fragment: None,
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader_module,
+                    entry_point: Some("fs_main"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: gpu.config.format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::all(),
+                    })],
+                }),
                 primitive: wgpu::PrimitiveState {
                     topology: wgpu::PrimitiveTopology::TriangleList,
-                    strip_index_format: Some(wgpu::IndexFormat::Uint32),
+                    strip_index_format: None,
                     front_face: wgpu::FrontFace::Ccw,
                     cull_mode: Some(wgpu::Face::Back),
                     unclipped_depth: false,
@@ -50,7 +59,11 @@ impl CameraShared {
                     conservative: false,
                 },
                 depth_stencil: None,
-                multisample: Default::default(),
+                multisample: wgpu::MultisampleState {
+                    count: 1,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
                 multiview_mask: None,
                 cache: None,
             });
@@ -58,6 +71,9 @@ impl CameraShared {
         Self {
             solid_pipeline,
             // glass_pipeline: todo!(),
+            object_uniforms: agpu::StableBuffer::new(
+                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
+            ),
         }
     }
 }

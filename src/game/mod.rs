@@ -1,10 +1,7 @@
 use std::{io::BufRead, sync::Arc, thread, time::Duration};
 
 use crate::{
-    amn::{self, FsStreamer, ParseError, Parser},
-    ecs,
-    hawk::{self, GpuDevice},
-    video::{self, Window},
+    amn::{self, FsStreamer, ParseError, Parser}, ecs, hawk::{self, GpuDevice, camera::Camera}, video::{self, Window},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -21,12 +18,12 @@ struct PlayerTag;
 #[derive(Debug, Clone, Copy)]
 struct EnemyTag;
 
-struct Camera {
+struct Camera2 {
     x: u32,
 }
 
 fn check_enemy_and_player(
-    camera: &mut Camera,
+    camera: &mut Camera2,
     players: ecs::Query<(&PlayerTag, ecs::Or<(ecs::New<Glyph>, ecs::With<Glyph>)>)>,
     enemies: ecs::Query<(&EnemyTag, &Glyph)>,
 ) {
@@ -54,6 +51,7 @@ impl Parser for StringParser {
 
 pub struct Game {
     gpu: GpuDevice,
+    camera: Camera,
     window: Arc<Window>,
 }
 
@@ -92,11 +90,11 @@ impl Game {
         world.insert_component(e3, Health(34.0))?;
         world.insert_component(e3, Glyph('c'))?;
 
-        world.insert_global(Camera { x: 10 });
+        world.insert_global(Camera2 { x: 10 });
 
         world.run_system(check_enemy_and_player).unwrap();
 
-        Ok(Self { gpu, window })
+        Ok(Self { gpu, window, camera: Camera{} })
     }
 
     pub fn handle_engine_event(&mut self, event: video::Event) {
@@ -105,6 +103,7 @@ impl Game {
             video::Event::Resize(size) => self.gpu.resize(size),
             video::Event::Draw => {
                 if let Some(frame) = self.gpu.begin_frame().expect("Failed to begin frame") {
+                    self.camera.render(&frame);
                     frame.end();
                 };
 

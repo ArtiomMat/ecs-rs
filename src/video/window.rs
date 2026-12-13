@@ -37,6 +37,7 @@ impl Window {
         [s.width, s.height]
     }
 
+    /// Must be called to get a `Draw` event.
     pub fn refresh(&self) {
         self.window.request_redraw();
     }
