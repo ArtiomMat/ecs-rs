@@ -70,11 +70,14 @@ let a = l.load("a");
 let b = l.load("b");
 // ...
 let z = l.load("z");
-_ = z.wait();
+z.wait();
 ```
 
-A replacement would look something like:
+A useful design would look something like:
 
-```
-
+```rust
+let a = l.load("a");
+let group = l.load_group(["b", "c", "d", "e", "f", "g"]);
+let b = l.load("h");
+group.wait();
 ```

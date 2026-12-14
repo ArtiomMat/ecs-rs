@@ -7,6 +7,7 @@ use wgpu::BufferAddress;
 ///
 /// WebGPU cannot represent this concept by itself, and it is necessary
 /// to make guarantees on memory stability in VRAM.
+#[deprecated(note = "In favor of StableArray<T>")]
 pub struct StableBuffer<const CHUNK_SIZE: u64 = 8192> {
     usages: wgpu::BufferUsages,
     len: usize,

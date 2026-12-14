@@ -1,4 +1,4 @@
-use crate::hawk::{GpuDevice, agpu};
+use crate::hawk::{GpuDevice, agpu, object::ObjectUniform};
 
 /// State shared between all cameras. Sitting in the [`GpuDevice`] structure
 /// for all cameras to access when they need it.
@@ -8,7 +8,7 @@ pub struct CameraShared {
     // /// Transparent/blended object pipeline
     // glass_pipeline: wgpu::RenderPipeline,
     /// Object bind group uniforms live here
-    object_uniforms: agpu::StableBuffer,
+    object_uniforms: agpu::StableArray<ObjectUniform, 32>,
 }
 
 impl CameraShared {
