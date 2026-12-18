@@ -1,14 +1,14 @@
-#[cfg(loom)]
+#[cfg(ave_loom)]
 pub use loom::sync::atomic::{
     AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering, fence,
 };
 
-#[cfg(shuttle)]
+#[cfg(ave_shuttle)]
 pub use shuttle::sync::atomic::{
     AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering, fence,
 };
 
-#[cfg(not(any(loom, shuttle)))]
+#[cfg(not(any(ave_loom, ave_shuttle)))]
 pub use std::sync::atomic::{
     AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering, fence,
 };

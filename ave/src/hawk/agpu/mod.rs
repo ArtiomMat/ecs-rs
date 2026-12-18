@@ -1,9 +1,10 @@
 //! WGSL code and helpers for wgpu development.
 
-pub use stable_buffer::StableBuffer;
 pub use array::{Array, ArrayDescriptor};
 pub use stable_array::StableArray;
+#[deprecated(note = "In favor of StableArray<T>")]
+pub use stable_buffer::StableBuffer;
 
-mod stable_buffer;
-mod stable_array;
 mod array;
+mod stable_array;
+mod stable_buffer;

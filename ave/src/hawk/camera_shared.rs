@@ -71,7 +71,7 @@ impl CameraShared {
         Self {
             solid_pipeline,
             // glass_pipeline: todo!(),
-            object_uniforms: agpu::StableBuffer::new(
+            object_uniforms: agpu::StableArray::new(
                 wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
             ),
         }

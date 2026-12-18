@@ -39,7 +39,8 @@ where
 impl<T> Drop for SyncVec<T> {
     fn drop(&mut self) {
         // Usually to share SyncVec an Arc is needed, the last thread will free
-        // it, and so there is no way any other thread is performing any operations on SyncVec.
+        // it because only it can mutably hold it, and so there is no way any
+        // other thread is performing any operations on SyncVec.
 
         let len_with_res = self.len_with_res.swap([0, 0], Ordering::SeqCst);
         let blocks_n = Self::blocks_for(len_with_res[1] as usize);
@@ -105,14 +106,14 @@ where
     pub fn new() -> Self {
         Self {
             _marker: PhantomData,
-            blocks: [const { AtomicPtr::new(null_mut()) }; 32],
+            blocks: std::array::from_fn(|_| AtomicPtr::new(null_mut())),
             len_with_res: AtomicU32x2::new([0, 0]),
         }
     }
 
     pub fn new_extended(new_len: usize, create_item: impl FnMut() -> T) -> Self {
         let v = Self::new();
-        v.extend_with(new_len, create_item);
+        v.extend_with(new_len, create_item).unwrap();
         v
     }
 
@@ -294,74 +295,78 @@ mod tests {
 
     #[test]
     fn single_thread_extend_sanity() {
-        let vec = SyncVec::<RwLock<String>>::new();
-        let mut i = 0;
-        vec.extend_with(100, || {
-            let s = RwLock::new(format!("Hello{}", i));
-            i += 1;
-            s
-        })
-        .unwrap();
+        crate::sync::model(16, || {
+            let vec = SyncVec::<RwLock<String>>::new();
+            let mut i = 0;
+            vec.extend_with(100, || {
+                let s = RwLock::new(format!("Hello{}", i));
+                i += 1;
+                s
+            })
+            .unwrap();
 
-        assert_eq!(*vec.get(0).unwrap().read().unwrap(), "Hello0");
-        assert_eq!(*vec.get(23).unwrap().read().unwrap(), "Hello23");
-        assert_eq!(*vec.get(25).unwrap().read().unwrap(), "Hello25");
-        assert_eq!(*vec.get(63).unwrap().read().unwrap(), "Hello63");
-        assert_eq!(*vec.get(99).unwrap().read().unwrap(), "Hello99");
-        assert!(vec.get(100).is_none());
-        assert!(vec.get(101).is_none());
-        assert!(vec.get(102).is_none());
+            assert_eq!(*vec.get(0).unwrap().read().unwrap(), "Hello0");
+            assert_eq!(*vec.get(23).unwrap().read().unwrap(), "Hello23");
+            assert_eq!(*vec.get(25).unwrap().read().unwrap(), "Hello25");
+            assert_eq!(*vec.get(63).unwrap().read().unwrap(), "Hello63");
+            assert_eq!(*vec.get(99).unwrap().read().unwrap(), "Hello99");
+            assert!(vec.get(100).is_none());
+            assert!(vec.get(101).is_none());
+            assert!(vec.get(102).is_none());
+        });
     }
 
     #[test]
     fn single_thread_extend_many_times() {
-        let vec = SyncVec::<RwLock<String>>::new();
-        let mut i = 0;
-        vec.extend_with(53, || {
-            let s = RwLock::new(format!("Hello{}", i));
-            i += 1;
-            s
-        })
-        .unwrap();
-        vec.extend_with(100, || {
-            let s = RwLock::new(format!("Hello{}", i));
-            i += 1;
-            s
-        })
-        .unwrap();
-        vec.extend_with(103, || {
-            let s = RwLock::new(format!("Hello{}", i));
-            i += 1;
-            s
-        })
-        .unwrap();
-        vec.extend_with(110, || {
-            let s = RwLock::new(format!("Hello{}", i));
-            i += 1;
-            s
-        })
-        .unwrap();
-        vec.extend_with(300, || {
-            let s = RwLock::new(format!("Hello{}", i));
-            i += 1;
-            s
-        })
-        .unwrap();
+        crate::sync::model(16, || {
+            let vec = SyncVec::<RwLock<String>>::new();
+            let mut i = 0;
+            vec.extend_with(53, || {
+                let s = RwLock::new(format!("Hello{}", i));
+                i += 1;
+                s
+            })
+            .unwrap();
+            vec.extend_with(100, || {
+                let s = RwLock::new(format!("Hello{}", i));
+                i += 1;
+                s
+            })
+            .unwrap();
+            vec.extend_with(103, || {
+                let s = RwLock::new(format!("Hello{}", i));
+                i += 1;
+                s
+            })
+            .unwrap();
+            vec.extend_with(110, || {
+                let s = RwLock::new(format!("Hello{}", i));
+                i += 1;
+                s
+            })
+            .unwrap();
+            vec.extend_with(300, || {
+                let s = RwLock::new(format!("Hello{}", i));
+                i += 1;
+                s
+            })
+            .unwrap();
 
-        assert_eq!(*vec.get(0).unwrap().read().unwrap(), "Hello0");
-        assert_eq!(*vec.get(23).unwrap().read().unwrap(), "Hello23");
-        assert_eq!(*vec.get(25).unwrap().read().unwrap(), "Hello25");
-        assert_eq!(*vec.get(62).unwrap().read().unwrap(), "Hello62");
-        assert_eq!(*vec.get(63).unwrap().read().unwrap(), "Hello63");
-        assert_eq!(*vec.get(64).unwrap().read().unwrap(), "Hello64");
-        assert_eq!(*vec.get(65).unwrap().read().unwrap(), "Hello65");
-        assert_eq!(*vec.get(99).unwrap().read().unwrap(), "Hello99");
-        assert_eq!(*vec.get(102).unwrap().read().unwrap(), "Hello102");
-        assert_eq!(*vec.get(203).unwrap().read().unwrap(), "Hello203");
-        assert_eq!(*vec.get(288).unwrap().read().unwrap(), "Hello288");
-        assert!(vec.get(500).is_none());
-        assert!(vec.get(301).is_none());
-        assert!(vec.get(300).is_none());
+            assert_eq!(*vec.get(0).unwrap().read().unwrap(), "Hello0");
+            assert_eq!(*vec.get(23).unwrap().read().unwrap(), "Hello23");
+            assert_eq!(*vec.get(25).unwrap().read().unwrap(), "Hello25");
+            assert_eq!(*vec.get(62).unwrap().read().unwrap(), "Hello62");
+            assert_eq!(*vec.get(63).unwrap().read().unwrap(), "Hello63");
+            assert_eq!(*vec.get(64).unwrap().read().unwrap(), "Hello64");
+            assert_eq!(*vec.get(65).unwrap().read().unwrap(), "Hello65");
+            assert_eq!(*vec.get(99).unwrap().read().unwrap(), "Hello99");
+            assert_eq!(*vec.get(102).unwrap().read().unwrap(), "Hello102");
+            assert_eq!(*vec.get(203).unwrap().read().unwrap(), "Hello203");
+            assert_eq!(*vec.get(288).unwrap().read().unwrap(), "Hello288");
+            assert!(vec.get(500).is_none());
+            assert!(vec.get(301).is_none());
+            assert!(vec.get(300).is_none());
+        });
     }
 
     struct CountDrops {
@@ -375,24 +380,26 @@ mod tests {
 
     #[test]
     fn single_thread_drops() {
-        let vec = SyncVec::<CountDrops>::new();
+        crate::sync::model(16, || {
+            let vec = SyncVec::<CountDrops>::new();
 
-        // We set a few of the items to point to counter1.
-        let counter0 = Arc::new(AtomicUsize::new(0));
-        let counter1 = Arc::new(AtomicUsize::new(0));
+            // We set a few of the items to point to counter1.
+            let counter0 = Arc::new(AtomicUsize::new(0));
+            let counter1 = Arc::new(AtomicUsize::new(0));
 
-        vec.extend_with(500, || CountDrops {
-            counter: RwLock::new(counter0.clone()),
-        })
-        .unwrap();
+            vec.extend_with(500, || CountDrops {
+                counter: RwLock::new(counter0.clone()),
+            })
+            .unwrap();
 
-        for i in [1, 50, 4, 101, 444] {
-            *vec.get(i).unwrap().counter.write().unwrap() = counter1.clone();
-        }
+            for i in [1, 50, 4, 101, 444] {
+                *vec.get(i).unwrap().counter.write().unwrap() = counter1.clone();
+            }
 
-        drop(vec);
+            drop(vec);
 
-        assert_eq!(counter0.load(Relaxed), 495);
-        assert_eq!(counter1.load(Relaxed), 5);
+            assert_eq!(counter0.load(Relaxed), 495);
+            assert_eq!(counter1.load(Relaxed), 5);
+        });
     }
 }

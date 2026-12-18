@@ -1,4 +1,6 @@
-use crate::hawk::{Frame, GpuDevice, Object};
+use std::sync::Arc;
+
+use crate::hawk::{Frame, GpuDevice, Object, camera_shared::CameraShared};
 
 pub struct Renderer<'camera, 'gpu> {
     gpu: &'gpu GpuDevice,
@@ -27,19 +29,20 @@ pub struct Camera {
     /// Lives here so that over time the `Renderer` causes 0 alloctions as
     /// the vectors inside keep growing and remain alive.
     render_commands: RenderCommands,
+    shared: Arc<CameraShared>,
 }
 
 impl Camera {
-    pub fn new() -> Self {
+    pub fn new(gpu: &GpuDevice) -> Self {
         Self {
             render_commands: Default::default(),
+            shared: gpu.camera_shared(),
         }
     }
 
     /// Can be called multiple times, e.g. once for the world and once for view-models.
     pub fn render(&mut self, frame: &Frame, clear: bool, f: impl FnOnce(&mut Renderer)) {
         let gpu = frame.gpu;
-        let camera_shared = gpu.camera_shared();
 
         let mut encoder = gpu
             .device

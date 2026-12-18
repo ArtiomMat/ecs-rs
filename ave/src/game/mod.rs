@@ -1,3 +1,9 @@
+pub use game::Game;
+pub use engine_event::EngineEvent;
+
+pub mod engine_event;
+pub mod game;
+
 use std::{io::BufRead, sync::Arc, thread, time::Duration};
 
 use crate::{
@@ -52,14 +58,14 @@ impl Parser for StringParser {
     type Parsed = String;
 }
 
-pub struct Game {
+pub struct MyGame {
     gpu: GpuDevice,
     camera: Camera,
     window: Arc<Window>,
 }
 
-impl Game {
-    pub fn new(window: Arc<Window>) -> anyhow::Result<Self> {
+impl Game for MyGame {
+    fn new(window: Arc<Window>) -> anyhow::Result<Self> {
         let mut loader = amn::Loader::new()?;
 
         let gpu = hawk::GpuDevice::new(window.clone(), window.size())?;
@@ -97,18 +103,20 @@ impl Game {
 
         world.run_system(check_enemy_and_player).unwrap();
 
+        let camera = Camera::new(&gpu);
+
         Ok(Self {
             gpu,
             window,
-            camera: Camera::new(),
+            camera,
         })
     }
 
-    pub fn handle_engine_event(&mut self, event: video::Event) {
+    fn handle_engine_event(&mut self, event: EngineEvent) {
         match event {
-            video::Event::Quit => {}
-            video::Event::Resize(size) => self.gpu.resize(size),
-            video::Event::Draw => {
+            EngineEvent::Quit => {}
+            EngineEvent::Resize(size) => self.gpu.resize(size),
+            EngineEvent::Draw => {
                 if let Some(frame) = self.gpu.begin_frame().expect("Failed to begin frame") {
                     self.camera.render(&frame, true, |r| {
                         r.carry_lights();

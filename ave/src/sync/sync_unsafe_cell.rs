@@ -16,7 +16,8 @@ unsafe impl<T> Sync for SyncUnsafeCell<T> where T: Sync {}
 unsafe impl<T> Send for SyncUnsafeCell<T> where T: Send {}
 
 impl<T> SyncUnsafeCell<T> {
-    pub(crate) const fn new(v: T) -> Self {
+    /// Note: Removed `const` because `loom` doesn't have it
+    pub(crate) fn new(v: T) -> Self {
         Self(UnsafeCell::new(v))
     }
 

@@ -47,8 +47,10 @@ fn formatter(
     }
 }
 
-pub fn apply_logger() -> anyhow::Result<()> {
-    let level = if cfg!(debug_assertions) {
+pub fn apply_logger(forced_level: impl Into<Option<log::Level>>) -> anyhow::Result<()> {
+    let level = if let Some(level) = forced_level.into() {
+        level
+    } else if cfg!(debug_assertions) {
         log::Level::Debug
     } else {
         log::Level::Info

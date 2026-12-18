@@ -28,7 +28,14 @@ pub struct GpuDevice {
     pub(super) config: wgpu::SurfaceConfiguration,
     needs_reconfigure: bool,
 
-    camera_shared: OnceLock<CameraShared>,
+    /// Weird wrapping order I know.
+    ///
+    /// This is a singleton, so it's OnceLock to initialize lazily with `self`
+    /// when needed so it needs [`OnceLock`]. And `self` can obviously die
+    /// early while objects still hold a pointer to it so it needs [`Arc`].
+    ///
+    /// `Arc<OnceLock<T>>` is still possible but would reduce ergonomics.
+    camera_shared: OnceLock<Arc<CameraShared>>,
 
     last_error: Arc<Mutex<Option<Error>>>,
 }
@@ -184,7 +191,7 @@ impl GpuDevice {
         }
     }
 
-    pub(super) fn camera_shared(&self) -> &CameraShared {
-        self.camera_shared.get_or_init(|| CameraShared::new(self))
+    pub(super) fn camera_shared(&self) -> Arc<CameraShared> {
+        self.camera_shared.get_or_init(|| Arc::new(CameraShared::new(self))).clone()
     }
 }

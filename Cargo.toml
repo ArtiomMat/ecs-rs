@@ -3,37 +3,17 @@ name = "ecs"
 version = "0.1.0"
 edition = "2024"
 
+[workspace]
+members = [
+    ".",
+    "ave",
+]
+
 [dependencies]
-# Video
-winit = "0.30.13"
-wgpu = "31.0.1"
-# Data Structures
-smallvec = "1.16.6"
-bytemuck = "1.25.1"
-# Errors
-anyhow = "1"
-thiserror = "2"
+ave = { path = "ave" }
 # Logging
 log = { version = "0.4.29", features = [
     "kv"
 ] }
-fern = { version = "0.7", features = [
-    "colored"
-] }
-# Async
-pollster = "0.3"
-# Math
-glam = { version = "0.33.0", features = [
-    "bytemuck"
-] }
-fastrand = "2.4.1"
-
-[target.'cfg(loom)'.dependencies]
-loom = "0.7"
-
-[target.'cfg(shuttle)'.dependencies]
-shuttle = "0.9"
-
-# Since Rust 1.80, unknown cfgs trigger `unexpected_cfgs` warnings.
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)', 'cfg(shuttle)'] }
+# Errors
+anyhow = "1"
