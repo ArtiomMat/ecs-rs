@@ -79,9 +79,13 @@ where
                 game.handle_engine_event(game::EngineEvent::Resize([size.width, size.height]));
             }
             WindowEvent::RedrawRequested => {
+                profiling::scope!("Redraw request");
+
                 // TODO: Remove, for now it emulates vsync
                 thread::sleep(Duration::from_millis(33));
                 game.handle_engine_event(game::EngineEvent::Draw);
+
+                profiling::finish_frame!();
             }
             _ => {}
         }

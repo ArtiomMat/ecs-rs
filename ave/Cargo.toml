@@ -27,6 +27,8 @@ glam = { version = "0.33.0", features = [
     "bytemuck"
 ] }
 fastrand = "2.4.1"
+# Profiling
+profiling = "1.0"
 
 # Multi-threading testing
 [target.'cfg(ave_loom)'.dependencies]

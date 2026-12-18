@@ -1,11 +1,12 @@
 use std::{io::BufRead, sync::Arc};
 
 use ave::{
-    amn, hawk, video,
+    amn,
     amn::{FsStreamer, ParseError, Parser},
-    ecs,
+    ecs, hawk,
     hawk::{GpuDevice, camera::Camera},
-    video::{Window},
+    video,
+    video::Window,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -128,9 +129,22 @@ impl ave::game::Game for FuckmanGame {
     }
 }
 
-
 fn main() -> anyhow::Result<()> {
     ave::core::log::apply_logger(log::Level::Info)?;
+
+    // TODO: profiling is probably unnecessary, just switch to full on puffin.
+
+    // NOTE: Easiest way to view this is puffin_viewer and then connect to the
+    // server.
+    // Though I don't like that it depends on every fucking crate in existance.
+    #[cfg(feature = "profile-with-puffin")]
+    let _puffin_server = {
+        profiling::puffin::set_scopes_on(true); // Glue between profiling and puffin.
+        let server_addr = format!("127.0.0.1:{}", puffin_http::DEFAULT_PORT);
+        let server = puffin_http::Server::new(&server_addr).unwrap();
+        log::info!("Puffin server listening on {server_addr}");
+        server
+    };
 
     ave::run_game::<FuckmanGame>()
 }
