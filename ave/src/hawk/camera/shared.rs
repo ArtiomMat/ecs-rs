@@ -1,14 +1,16 @@
-use crate::hawk::{GpuDevice, agpu, object::ObjectUniform};
+use crate::hawk::{GpuDevice, agpu, mesh::MeshUniform, object::ObjectUniform};
 
 /// State shared between all cameras. Sitting in the [`GpuDevice`] structure
 /// for all cameras to access when they need it.
 pub struct CameraShared {
     /// Opaque object pipeline
-    solid_pipeline: wgpu::RenderPipeline,
+    pub solid_pipeline: wgpu::RenderPipeline,
     // /// Transparent/blended object pipeline
     // glass_pipeline: wgpu::RenderPipeline,
     /// Object bind group uniforms live here
-    object_uniforms: agpu::StableArray<ObjectUniform, 32>,
+    pub object_uniforms: agpu::StableArray<ObjectUniform, 32>,
+    /// Mesh bind group uniforms live here
+    pub mesh_uniforms: agpu::StableArray<MeshUniform, 32>,
 }
 
 impl CameraShared {
@@ -17,7 +19,7 @@ impl CameraShared {
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("solid"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("agpu/solid.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(include_str!("../agpu/solid.wgsl").into()),
             });
 
         let solid_pipeline = gpu
@@ -72,6 +74,9 @@ impl CameraShared {
             solid_pipeline,
             // glass_pipeline: todo!(),
             object_uniforms: agpu::StableArray::new(
+                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
+            ),
+            mesh_uniforms: agpu::StableArray::new(
                 wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
             ),
         }

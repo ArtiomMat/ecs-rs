@@ -1,5 +1,3 @@
-use std::num::NonZero;
-
 use crate::mem::BitSet;
 
 #[derive(Debug, thiserror::Error)]
@@ -65,10 +63,12 @@ impl GenBitSet {
     }
 
     pub fn acquire_or_double(&mut self) -> GenBit {
-        self.acquire().or_else(|| {
-            self.grow(self.capacity() * 2);
-            self.acquire()
-        }).expect("Just resized")
+        self.acquire()
+            .or_else(|| {
+                self.grow(self.capacity() * 2);
+                self.acquire()
+            })
+            .expect("Just resized")
     }
 
     pub fn release(&mut self, bit: GenBit) -> Result<(), Error> {

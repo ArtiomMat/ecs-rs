@@ -1,3 +1,5 @@
+//! # Sync
+//!
 //! All concurrency primitives and data-structures AVE should be
 //! consumed from here.
 //!

@@ -1,10 +1,10 @@
-pub mod mlab;
 pub mod amn;
 pub mod core;
 pub mod ecs;
 pub mod game;
 pub mod hawk;
 pub mod mem;
+pub mod mlab;
 pub mod sync;
 pub mod video;
 
@@ -20,7 +20,7 @@ use winit::{
 };
 
 use crate::{
-    game::{Game, MyGame},
+    game::{EngineEvent, Game},
     video::Window,
 };
 
@@ -72,18 +72,18 @@ where
 
         match event {
             WindowEvent::CloseRequested => {
-                game.handle_engine_event(game::EngineEvent::Quit);
+                game.handle_engine_event(EngineEvent::Quit);
                 event_loop.exit();
             }
             WindowEvent::Resized(size) => {
-                game.handle_engine_event(game::EngineEvent::Resize([size.width, size.height]));
+                game.handle_engine_event(EngineEvent::Resize([size.width, size.height]));
             }
             WindowEvent::RedrawRequested => {
                 profiling::scope!("Redraw request");
 
                 // TODO: Remove, for now it emulates vsync
                 thread::sleep(Duration::from_millis(33));
-                game.handle_engine_event(game::EngineEvent::Draw);
+                game.handle_engine_event(EngineEvent::Draw);
 
                 profiling::finish_frame!();
             }
@@ -92,7 +92,10 @@ where
     }
 }
 
-pub fn run_game<G>() -> anyhow::Result<()> where G: Game {
+pub fn run_game<G>() -> anyhow::Result<()>
+where
+    G: Game,
+{
     log::error!("LET'S RAVE | {}", G::TITLE);
 
     let event_loop = EventLoop::new()?;

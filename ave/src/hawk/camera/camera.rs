@@ -1,28 +1,15 @@
 use std::sync::Arc;
 
-use crate::hawk::{Frame, GpuDevice, Object, camera_shared::CameraShared};
+use crate::{amn::Asset, hawk::{Frame, GpuDevice, Mesh, Object, camera::render_command_writer::RenderCommandWriter, shared::CameraShared}, mlab::Rigid3};
 
-pub struct Renderer<'camera, 'gpu> {
-    gpu: &'gpu GpuDevice,
-    commands: &'camera mut RenderCommands,
-    keep_lights: bool,
+pub struct SolidRenderCommand {
+    pub(super) mesh: Asset<Mesh>,
+    pub(super) transform: Rigid3,
 }
 
 #[derive(Default)]
 pub struct RenderCommands {
-    solids: Vec<String>,
-}
-
-impl Renderer<'_, '_> {
-    pub fn object(&mut self, object: &Object) {
-        self.commands.solids.push("Hello".into());
-    }
-
-    // TODO: Idk if necessary
-    /// Carry all lights added here to the next render.
-    pub fn carry_lights(&mut self) {
-        self.keep_lights = true;
-    }
+    pub(super) solids: Vec<SolidRenderCommand>,
 }
 
 pub struct Camera {
@@ -30,6 +17,7 @@ pub struct Camera {
     /// the vectors inside keep growing and remain alive.
     render_commands: RenderCommands,
     shared: Arc<CameraShared>,
+    pub fov: f32,
 }
 
 impl Camera {
@@ -37,11 +25,12 @@ impl Camera {
         Self {
             render_commands: Default::default(),
             shared: gpu.camera_shared(),
+            fov: 100.0,
         }
     }
 
     /// Can be called multiple times, e.g. once for the world and once for view-models.
-    pub fn render(&mut self, frame: &Frame, clear: bool, f: impl FnOnce(&mut Renderer)) {
+    pub fn render(&mut self, frame: &Frame, clear: bool, f: impl FnOnce(&mut RenderCommandWriter)) {
         let gpu = frame.gpu;
 
         let mut encoder = gpu
@@ -49,7 +38,7 @@ impl Camera {
             .create_command_encoder(&wgpu::wgt::CommandEncoderDescriptor { label: None });
 
         {
-            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("clear"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &frame.texture_view,
@@ -75,15 +64,20 @@ impl Camera {
                 multiview_mask: None,
             });
 
-            let mut renderer = Renderer {
+            let mut r_cmd = RenderCommandWriter {
                 gpu,
                 commands: &mut self.render_commands,
-                keep_lights: false,
+                persist_lights: false,
             };
-            f(&mut renderer);
-            let keep_lights = renderer.keep_lights;
+            f(&mut r_cmd);
+            let keep_lights = r_cmd.persist_lights;
 
-            self.render_commands.solids.push("Hello2".into());
+            // RENDERING
+            pass.set_pipeline(&self.shared.solid_pipeline);
+            for solid in self.render_commands.solids.iter() {
+
+            }
+
             self.render_commands.solids.clear();
             if !keep_lights {
                 // TODO: self.render_commands.lights.clear()

@@ -4,7 +4,7 @@ use ave::{
     amn,
     amn::{FsStreamer, ParseError, Parser},
     ecs, hawk,
-    hawk::{GpuDevice, camera::Camera},
+    hawk::{GpuDevice, Camera},
     video,
     video::Window,
 };
@@ -117,7 +117,7 @@ impl ave::game::Game for FuckmanGame {
             ave::game::EngineEvent::Draw => {
                 if let Some(frame) = self.gpu.begin_frame().expect("Failed to begin frame") {
                     self.camera.render(&frame, true, |r| {
-                        r.carry_lights();
+                        r.persist_lights();
                     });
                     self.camera.render(&frame, false, |r| {});
                     frame.end();

@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 // use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 use crate::{
-    hawk::{Frame, camera_shared::CameraShared}, video::window::WgpuSurfaceCompatible,
+    hawk::{Frame, shared::CameraShared}, video::window::WgpuSurfaceCompatible,
 };
 
 #[derive(thiserror::Error, Debug)]

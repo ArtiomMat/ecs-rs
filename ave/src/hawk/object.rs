@@ -1,6 +1,6 @@
 use std::sync;
 
-use crate::{amn::Asset, hawk::{Mesh, camera_shared::CameraShared}, mlab::{self, Rigid3}};
+use crate::{amn::Asset, hawk::{Mesh, shared::CameraShared}, mlab::{self, Rigid3}};
 
 #[repr(C)]
 #[derive(bytemuck::Pod, bytemuck::Zeroable, Clone, Copy)]
@@ -10,6 +10,7 @@ pub struct ObjectUniform {
 
 pub struct Object {
     pub mesh: Asset<Mesh>,
-    pub camera_shared: sync::Weak<CameraShared>,
     pub transform: Rigid3,
+    /// To release the bind group slot on drop.
+    pub camera_shared: sync::Weak<CameraShared>,
 }
