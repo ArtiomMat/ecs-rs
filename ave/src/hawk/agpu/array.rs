@@ -58,3 +58,9 @@ where
         self.buf.size() as usize
     }
 }
+
+impl<T> Into<wgpu::Buffer> for Array<T> {
+    fn into(self) -> wgpu::Buffer {
+        self.buf
+    }
+}
