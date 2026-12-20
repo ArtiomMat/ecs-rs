@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use bytemuck::{Pod, bytes_of};
+use bytemuck::{Pod, bytes_of, checked::cast_slice};
 
 pub struct Array<T> {
     _marker: PhantomData<T>,
@@ -52,6 +52,11 @@ where
     pub fn write(&self, queue: &wgpu::Queue, i: wgpu::BufferAddress, data: &T) {
         let start = Self::T_SIZE * i;
         queue.write_buffer(&self.buf, start, bytes_of(data));
+    }
+
+    pub fn write_slice(&self, queue: &wgpu::Queue, i: wgpu::BufferAddress, data: &[T]) {
+        let start = Self::T_SIZE * i;
+        queue.write_buffer(&self.buf, start, cast_slice(data));
     }
 
     pub fn len(&self) -> usize {

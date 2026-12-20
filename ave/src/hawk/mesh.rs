@@ -20,7 +20,7 @@ pub struct MeshUniform {
 #[repr(C)]
 #[derive(bytemuck::Pod, bytemuck::Zeroable, Clone, Copy)]
 pub struct Vertex {
-    pos: Vec3,
+    position: Vec3,
     normal: Vec3,
     tangent: Vec3,
     uv: Vec2,
@@ -29,7 +29,7 @@ pub struct Vertex {
 pub struct Mesh {
     vertex_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
-    uniform_genbit: GenBit,
+    // uniform_genbit: GenBit,
     /// To release wgpu resources on drop.
     camera_shared: sync::Weak<CameraShared>,
 }
@@ -40,6 +40,16 @@ pub struct MeshParser {
     queue: wgpu::Queue,
 }
 
+impl MeshParser {
+    pub fn new(gpu: &GpuDevice) -> Self {
+        Self {
+            camera_shared: gpu.camera_shared().clone(),
+            device: gpu.device.clone(),
+            queue: gpu.queue.clone(),
+        }
+    }
+}
+
 impl amn::Parser for MeshParser {
     type Parsed = Mesh;
 
@@ -47,16 +57,6 @@ impl amn::Parser for MeshParser {
         &self,
         r: &mut dyn std::io::prelude::BufRead,
     ) -> Result<Self::Parsed, amn::ParseError> {
-        let vertex_array = agpu::Array::<Vertex>::create(
-            &self.device,
-            &agpu::ArrayDescriptor {
-                label: None,
-                len: 67,
-                usage: wgpu::BufferUsages::VERTEX,
-                mapped_at_creation: false,
-            },
-        );
-
         let mut gtlf_buffer = Vec::new();
         r.read_to_end(&mut gtlf_buffer)?;
         let gltf::Gltf { document, mut blob } = gltf::Gltf::from_slice(&gtlf_buffer)
@@ -104,7 +104,66 @@ impl amn::Parser for MeshParser {
             .ok_or(amn::ParseError::InvalidFormat("No primitive".into()))?;
 
         let reader = primitive.reader(|buf| Some(&buffers[buf.index()]));
+        let vertex_array = agpu::Array::<Vertex>::create(
+            &self.device,
+            &agpu::ArrayDescriptor {
+                label: None,
+                len: primitive
+                    .get(&gltf::Semantic::Positions)
+                    .map(|accessor| accessor.count())
+                    .ok_or(amn::ParseError::InvalidFormat("No poisitions".into()))?
+                    as u64,
+                usage: wgpu::BufferUsages::VERTEX,
+                mapped_at_creation: false,
+            },
+        );
 
-        todo!()
+        for (i, (((position, normal), tangent), uv)) in reader
+            .read_positions()
+            .ok_or(amn::ParseError::InvalidFormat("Missing positions".into()))?
+            .zip(
+                reader
+                    .read_normals()
+                    .ok_or(amn::ParseError::InvalidFormat("Missing positions".into()))?,
+            )
+            .zip(
+                reader
+                    .read_tangents()
+                    .ok_or(amn::ParseError::InvalidFormat("Missing positions".into()))?,
+            )
+            .zip(
+                reader
+                    .read_tex_coords(0)
+                    .ok_or(amn::ParseError::InvalidFormat("Missing positions".into()))?
+                    .into_f32(),
+            ).enumerate()
+        {
+            vertex_array.write(&self.queue, i as u64, &Vertex {
+                position: position.into(),
+                normal: normal.into(),
+                tangent: Vec3::from_slice(&tangent),
+                uv: uv.into(),
+            });
+        }
+
+        let indices = reader.read_indices().ok_or(amn::ParseError::InvalidFormat("No indices".into()))?.into_u32();
+        let index_array = agpu::Array::<u32>::create(
+            &self.device,
+            &agpu::ArrayDescriptor {
+                label: None,
+                len: indices.len() as u64,
+                usage: wgpu::BufferUsages::INDEX,
+                mapped_at_creation: false,
+            },
+        );
+        for (i, index) in indices.enumerate() {
+            index_array.write(&self.queue, i as u64, &index);
+        }
+
+        Ok(Mesh {
+            vertex_buffer: vertex_array.into(),
+            index_buffer: index_array.into(),
+            camera_shared: sync::Arc::downgrade(&self.camera_shared),
+        })
     }
 }
