@@ -22,7 +22,7 @@ pub struct MeshUniform {
 pub struct Vertex {
     pos: Vec3,
     normal: Vec3,
-    bitangent: Vec3,
+    tangent: Vec3,
     uv: Vec2,
 }
 
@@ -56,6 +56,54 @@ impl amn::Parser for MeshParser {
                 mapped_at_creation: false,
             },
         );
+
+        let mut gtlf_buffer = Vec::new();
+        r.read_to_end(&mut gtlf_buffer)?;
+        let gltf::Gltf { document, mut blob } = gltf::Gltf::from_slice(&gtlf_buffer)
+            .map_err(|e| amn::ParseError::InvalidFormat(e.to_string()))?;
+
+        // The glTF that RAVE supports must be completely self contained to
+        // make a bit life easier in AID(Our archive format) contexts.
+        //
+        // This part is inspired a lot by gtlf/import.rs
+        let mut buffers = Vec::new();
+        for buffer in document.buffers() {
+            let mut data = match buffer.source() {
+                gltf::buffer::Source::Bin => blob
+                    .take()
+                    .ok_or(amn::ParseError::InvalidFormat("Missing blob".into()))?,
+                gltf::buffer::Source::Uri(uri) => {
+                    return Err(amn::ParseError::InvalidFormat(format!(
+                        "URIs like {uri} are not allowed"
+                    )));
+                }
+            };
+            while data.len() % 4 != 0 {
+                data.push(0);
+            }
+            buffers.push(data);
+        }
+
+        if document.meshes().len() > 1 {
+            // TODO: Make parser aware of path.
+            log::warn!("We ignore any glTF meshes other than the first");
+        }
+
+        let mesh = document
+            .meshes()
+            .next()
+            .ok_or(amn::ParseError::InvalidFormat("No mesh".into()))?;
+
+        if mesh.primitives().len() > 1 {
+            // TODO: Make parser aware of path.
+            log::warn!("We currently ignore any glTF meshes other than the first");
+        }
+        let primitive = mesh
+            .primitives()
+            .next()
+            .ok_or(amn::ParseError::InvalidFormat("No primitive".into()))?;
+
+        let reader = primitive.reader(|buf| Some(&buffers[buf.index()]));
 
         todo!()
     }

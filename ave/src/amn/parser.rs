@@ -11,9 +11,9 @@ pub enum ParseError {
     Reader(io::ErrorKind),
 }
 
-impl Into<ParseError> for io::Error {
-    fn into(self) -> ParseError {
-        ParseError::Reader(self.kind())
+impl From<io::Error> for ParseError {
+    fn from(value: io::Error) -> Self {
+        ParseError::Reader(value.kind())
     }
 }
 

@@ -6,7 +6,11 @@ edition = "2024"
 [dependencies]
 # Video
 winit = "0.30.13"
+# Graphics
 wgpu = "31.0.1"
+gltf = { version = "1.4.1", features = [
+    "utils",
+] }
 # Data Structures
 smallvec = "1.16.6"
 bytemuck = "1.25.1"
