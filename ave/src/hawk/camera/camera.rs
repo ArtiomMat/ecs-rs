@@ -75,7 +75,12 @@ impl Camera {
             // RENDERING
             pass.set_pipeline(&self.shared.solid_pipeline);
             for solid in self.render_commands.solids.iter() {
-
+                let Ok(mesh) = solid.mesh.get() else {
+                    continue;
+                };
+                pass.set_vertex_buffer(0, mesh.vertex_array.buffer().slice(..));
+                pass.set_index_buffer(mesh.index_array.buffer().slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..(mesh.index_array.len() as u32), 0, 0..1);
             }
 
             self.render_commands.solids.clear();

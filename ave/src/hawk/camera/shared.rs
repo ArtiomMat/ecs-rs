@@ -1,4 +1,4 @@
-use crate::hawk::{GpuDevice, agpu, mesh::MeshUniform, object::ObjectUniform};
+use crate::{hawk::{GpuDevice, agpu, mesh::{MeshUniform, Vertex}, object::ObjectUniform}, mem::GenBitSet, sync::Mutex};
 
 /// State shared between all cameras. Sitting in the [`GpuDevice`] structure
 /// for all cameras to access when they need it.
@@ -9,8 +9,10 @@ pub struct CameraShared {
     // glass_pipeline: wgpu::RenderPipeline,
     /// Object bind group uniforms live here
     pub object_uniforms: agpu::StableArray<ObjectUniform, 32>,
+    pub object_uniforms_bitset: Mutex<GenBitSet>,
     /// Mesh bind group uniforms live here
     pub mesh_uniforms: agpu::StableArray<MeshUniform, 32>,
+    pub mesh_uniforms_bitset: Mutex<GenBitSet>,
 }
 
 impl CameraShared {
@@ -32,13 +34,9 @@ impl CameraShared {
                     entry_point: Some("vs_main"),
                     compilation_options: Default::default(),
                     buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: 4 * 3,
+                        array_stride: std::mem::size_of::<Vertex>() as u64,
+                        attributes: &Vertex::attributes(),
                         step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &[wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x3,
-                            offset: 0,
-                            shader_location: 0,
-                        }],
                     })],
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -73,12 +71,22 @@ impl CameraShared {
         Self {
             solid_pipeline,
             // glass_pipeline: todo!(),
-            object_uniforms: agpu::StableArray::new(
-                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
+            object_uniforms: agpu::StableArray::create(&gpu.device, &agpu::ArrayDescriptor {
+                label: Some("Camera object uniforms"),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
+                len: 16,
+                mapped_at_creation: false,
+            }
             ),
-            mesh_uniforms: agpu::StableArray::new(
-                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
+            mesh_uniforms: agpu::StableArray::create(&gpu.device, &agpu::ArrayDescriptor {
+                label: Some("Camera mesh uniforms"),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
+                len: 16,
+                mapped_at_creation: false,
+            }
             ),
+            mesh_uniforms_bitset: Mutex::new(GenBitSet::new(16)),
+            object_uniforms_bitset: Mutex::new(GenBitSet::new(16)),
         }
     }
 }

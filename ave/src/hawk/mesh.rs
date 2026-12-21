@@ -26,12 +26,35 @@ pub struct Vertex {
     uv: Vec2,
 }
 
+impl Vertex {
+    pub const fn attributes() -> [wgpu::VertexAttribute; 4] {
+        wgpu::vertex_attr_array![
+            0 => Float32x3,
+            1 => Float32x3,
+            2 => Float32x3,
+            3 => Float32x2,
+        ]
+    }
+}
+
 pub struct Mesh {
-    vertex_buffer: wgpu::Buffer,
-    index_buffer: wgpu::Buffer,
-    // uniform_genbit: GenBit,
+    pub(super) vertex_array: agpu::Array<Vertex>,
+    pub(super) index_array: agpu::Array<u32>,
+    pub(super) uniform_genbit: GenBit,
     /// To release wgpu resources on drop.
-    camera_shared: sync::Weak<CameraShared>,
+    pub(super) camera_shared: sync::Weak<CameraShared>,
+}
+
+impl Drop for Mesh {
+    fn drop(&mut self) {
+        let Some(shared) = self.camera_shared.upgrade() else {
+            return; // Nothing to do
+        };
+        let Ok(mut bitset) = shared.mesh_uniforms_bitset.lock() else {
+            return; // Can't do our thing
+        };
+        bitset.release(self.uniform_genbit);
+    }
 }
 
 pub struct MeshParser {
@@ -136,17 +159,25 @@ impl amn::Parser for MeshParser {
                     .read_tex_coords(0)
                     .ok_or(amn::ParseError::InvalidFormat("Missing positions".into()))?
                     .into_f32(),
-            ).enumerate()
+            )
+            .enumerate()
         {
-            vertex_array.write(&self.queue, i as u64, &Vertex {
-                position: position.into(),
-                normal: normal.into(),
-                tangent: Vec3::from_slice(&tangent),
-                uv: uv.into(),
-            });
+            vertex_array.write(
+                &self.queue,
+                i as u64,
+                &Vertex {
+                    position: position.into(),
+                    normal: normal.into(),
+                    tangent: Vec3::from_slice(&tangent),
+                    uv: uv.into(),
+                },
+            );
         }
 
-        let indices = reader.read_indices().ok_or(amn::ParseError::InvalidFormat("No indices".into()))?.into_u32();
+        let indices = reader
+            .read_indices()
+            .ok_or(amn::ParseError::InvalidFormat("No indices".into()))?
+            .into_u32();
         let index_array = agpu::Array::<u32>::create(
             &self.device,
             &agpu::ArrayDescriptor {
@@ -160,10 +191,21 @@ impl amn::Parser for MeshParser {
             index_array.write(&self.queue, i as u64, &index);
         }
 
+        let mut bitset = self.camera_shared.mesh_uniforms_bitset.lock().unwrap();
+        let uniform_genbit = bitset.acquire().unwrap_or_else(|| {
+            let new_len = self.camera_shared.mesh_uniforms.len() * 2;
+            bitset.grow(new_len);
+            self.camera_shared
+                .mesh_uniforms
+                .extend(&self.device, new_len);
+            bitset.acquire().unwrap()
+        });
+
         Ok(Mesh {
-            vertex_buffer: vertex_array.into(),
-            index_buffer: index_array.into(),
+            vertex_array: vertex_array,
+            index_array: index_array,
             camera_shared: sync::Arc::downgrade(&self.camera_shared),
+            uniform_genbit,
         })
     }
 }

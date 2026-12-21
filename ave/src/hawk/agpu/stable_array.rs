@@ -3,10 +3,10 @@ use std::{ops::Range, ops::RangeBounds};
 use bytemuck::Pod;
 use wgpu::BufferAddress;
 
-use crate::sync::{
+use crate::{hawk::agpu::ArrayDescriptor, sync::{
     Mutex,
     atomic::{AtomicUsize, Ordering},
-};
+}};
 
 use crate::hawk::agpu;
 
@@ -16,7 +16,7 @@ use crate::hawk::agpu;
 /// WebGPU cannot represent this concept by itself, and it is necessary
 /// to make guarantees on memory stability in VRAM.
 pub struct StableArray<T, const CHUNK_LEN: u64 = 16> {
-    usages: wgpu::BufferUsages,
+    usage: wgpu::BufferUsages,
     len: AtomicUsize,
     chunks: Mutex<Vec<agpu::Array<T>>>,
 }
@@ -41,14 +41,21 @@ where
         f(&self.chunks.lock().unwrap()[(offset / CHUNK_LEN) as usize])
     }
 
+    /// Only `len` and `usage` are used.
+    pub fn create(device: &wgpu::Device, desc: &ArrayDescriptor<wgpu::Label<'_>>) -> Self {
+        let arr = Self::new(desc.usage);
+        arr.extend(device, desc.len as usize);
+        arr
+    }
+
     fn index_in_array(&self, index: wgpu::BufferAddress) -> wgpu::BufferAddress {
         index % CHUNK_LEN
     }
 
-    pub fn new(usages: wgpu::BufferUsages) -> Self {
+    pub fn new(usage: wgpu::BufferUsages) -> Self {
         Self {
             chunks: Mutex::new(Vec::new()),
-            usages,
+            usage,
             len: AtomicUsize::new(0),
         }
     }
@@ -68,7 +75,7 @@ where
                 &agpu::ArrayDescriptor {
                     label: None,
                     len: CHUNK_LEN,
-                    usage: self.usages,
+                    usage: self.usage,
                     mapped_at_creation: false,
                 },
             );

@@ -60,7 +60,11 @@ where
     }
 
     pub fn len(&self) -> usize {
-        self.buf.size() as usize
+        (self.buf.size() / Self::T_SIZE) as usize
+    }
+
+    pub fn buffer(&self) -> &wgpu::Buffer {
+        &self.buf
     }
 }
 
