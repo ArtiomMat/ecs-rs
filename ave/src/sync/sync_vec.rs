@@ -74,13 +74,8 @@ where
 
     fn offset_in_block(i: usize) -> usize {
         // TODO: How the fuck does this even work?
-        let j = i + 1;
-        let mut m = j;
-        for shift in 0..(size_of_val(&i) * 8) {
-            m |= m >> shift;
-        }
-        let p = m - (m >> 1);
-        j - p
+        let m = i + 1;
+        m - (1 << ((size_of_val(&i) * 8 - 1) - m.leading_zeros() as usize))
     }
 
     fn blocks_for(len: usize) -> usize {
@@ -119,7 +114,7 @@ where
 
     /// Returns the length
     pub fn len(&self) -> usize {
-        self.len_with_res.load(Ordering::Relaxed)[0] as usize
+        self.len_with_res.load(Ordering::Acquire)[0] as usize
     }
 
     pub fn capacity(&self) -> usize {
@@ -131,6 +126,7 @@ where
         if i >= self.len() {
             return None;
         }
+        // Synchronize with resize
         crate::sync::atomic::fence(Ordering::Acquire);
 
         // SAFETY: Any index within `len` is initialized
@@ -222,7 +218,7 @@ where
         for i in old_len..new_len {
             let block_i = Self::block_index_at(i);
             let block_ptr = self.blocks[block_i].load(Ordering::Relaxed);
-            assert!(!block_ptr.is_null(), "Allocated");
+            assert!(!block_ptr.is_null(), "Is allocated");
 
             // SAFETY:
             // - Earlier we did a compare and exchange and failed if it failed, meaning any
@@ -241,6 +237,8 @@ where
         // After writing all the new items
         crate::sync::atomic::fence(Ordering::Release);
 
+        // Now that we finished initializing synchronize length parth with
+        // reserved part
         self.len_with_res
             .compare_exchange(
                 [old_len as u32, new_len as u32],
@@ -264,6 +262,8 @@ impl<T> Index<usize> for SyncVec<T> {
 
 #[cfg(test)]
 mod tests {
+    use crate::sync;
+
     use super::*;
     use std::sync::{
         Arc, RwLock,
@@ -286,33 +286,72 @@ mod tests {
     #[test]
     fn item_index_to_index_in_block() {
         assert_eq!(SyncVec::<u32>::offset_in_block(0), 0);
+
         assert_eq!(SyncVec::<u32>::offset_in_block(1), 0);
         assert_eq!(SyncVec::<u32>::offset_in_block(2), 1);
+
         assert_eq!(SyncVec::<u32>::offset_in_block(3), 0);
         assert_eq!(SyncVec::<u32>::offset_in_block(4), 1);
         assert_eq!(SyncVec::<u32>::offset_in_block(5), 2);
+
+        assert_eq!(SyncVec::<u32>::offset_in_block(7), 0);
+        assert_eq!(SyncVec::<u32>::offset_in_block(8), 1);
+        assert_eq!(SyncVec::<u32>::offset_in_block(9), 2);
+        assert_eq!(SyncVec::<u32>::offset_in_block(14), 7);
+
+        assert_eq!(SyncVec::<u32>::offset_in_block(15), 0);
+        assert_eq!(SyncVec::<u32>::offset_in_block(16), 1);
+        assert_eq!(SyncVec::<u32>::offset_in_block(17), 2);
+        assert_eq!(SyncVec::<u32>::offset_in_block(18), 3);
+
+        assert_eq!(SyncVec::<u32>::offset_in_block(64), 1);
+
+        assert_eq!(SyncVec::<u32>::offset_in_block(32), 1);
     }
 
     #[test]
     fn single_thread_extend_sanity() {
-        crate::sync::model(16, || {
-            let vec = SyncVec::<RwLock<String>>::new();
-            let mut i = 0;
-            vec.extend_with(100, || {
-                let s = RwLock::new(format!("Hello{}", i));
-                i += 1;
-                s
-            })
-            .unwrap();
+        let vec = SyncVec::<RwLock<String>>::new();
+        let mut i = 0;
+        vec.extend_with(100, || {
+            let s = RwLock::new(format!("Hello{}", i));
+            i += 1;
+            s
+        })
+        .unwrap();
 
-            assert_eq!(*vec.get(0).unwrap().read().unwrap(), "Hello0");
-            assert_eq!(*vec.get(23).unwrap().read().unwrap(), "Hello23");
-            assert_eq!(*vec.get(25).unwrap().read().unwrap(), "Hello25");
-            assert_eq!(*vec.get(63).unwrap().read().unwrap(), "Hello63");
-            assert_eq!(*vec.get(99).unwrap().read().unwrap(), "Hello99");
-            assert!(vec.get(100).is_none());
-            assert!(vec.get(101).is_none());
-            assert!(vec.get(102).is_none());
+        assert_eq!(*vec.get(0).unwrap().read().unwrap(), "Hello0");
+        assert_eq!(*vec.get(23).unwrap().read().unwrap(), "Hello23");
+        assert_eq!(*vec.get(25).unwrap().read().unwrap(), "Hello25");
+        assert_eq!(*vec.get(63).unwrap().read().unwrap(), "Hello63");
+        assert_eq!(*vec.get(99).unwrap().read().unwrap(), "Hello99");
+        assert!(vec.get(100).is_none());
+        assert!(vec.get(101).is_none());
+        assert!(vec.get(102).is_none());
+    }
+
+    #[test]
+    fn multi_thread_extend_sanity() {
+        crate::sync::model(16, || {
+            let vec = Arc::new(SyncVec::<sync::SyncUnsafeCell<i32>>::new_extended(3, || {
+                sync::SyncUnsafeCell::new(0)
+            }));
+
+            let writers: Vec<_> = [1, 2].iter().map(|&i| {
+                let vec = vec.clone();
+                sync::thread::spawn(move || {
+                    _ = vec.extend_with(8, || sync::SyncUnsafeCell::new(i));
+                })
+            })
+            .collect();
+
+            if let Some(item) = vec.get(5) {
+                item.with(|value| _ = unsafe { *value });
+            }
+
+            for w in writers {
+                _ = w.join();
+            }
         });
     }
 
