@@ -54,6 +54,11 @@ Cons:
   `Asset<T>` can be replaced by `&'static T` or something then it would be
   to the benefit of RAVE's attempt at decoupling its modules.
 
+## `Storage<T>`
+
+> TODO: Discuss disatvantage for hot-reloading due to usage of `OnceLock` and that it was
+still chosen because `RwLock` can tank performance in high contention.
+
 # Benchmarks
 
 > TODO: Discuss speed claims, cache locality compared to plain Arc<T>(if there proved to be any).

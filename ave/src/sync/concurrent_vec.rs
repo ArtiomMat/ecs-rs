@@ -5,7 +5,7 @@ use std::{
     ptr::{self, null_mut},
 };
 
-use crate::sync::atomic::{AtomicPtr, AtomicU32x2, AtomicUsize, Ordering};
+use crate::sync::atomic::{AtomicPtr, AtomicU32x2, Ordering};
 
 /// A very dumbed down variant of `Vec<T>` that is growable through
 /// an immutable reference.
@@ -15,8 +15,9 @@ use crate::sync::atomic::{AtomicPtr, AtomicU32x2, AtomicUsize, Ordering};
 /// - References obtained from it remain stable between grows.
 ///
 /// # Limitations
-/// - `T` must be `Sized`, the usefulness of this type depends on it.
-pub struct SyncVec<T>
+/// - `T` must be `Sized` as with `Vec`.
+/// - `T` must not be zero-sized, due to invariants.
+pub struct ConcurrentVec<T>
 where
     T: Sized,
 {
@@ -26,26 +27,34 @@ where
     ///
     /// Calculating an index in it falls down to the `leading_zeroes` technique.
     blocks: [AtomicPtr<T>; 32],
-    /// Must either stay the same or grow.
-    /// Only `blocks[0..blocks_n]` are considered valid.
+    /// A pair of atomic length & reserved length.
     ///
-    /// Capacity and block count(`blocks_n`) can be derived directly from it.
+    /// The length(`len`) is how many blocks are valid(Only `blocks[0..len]` are valid).
+    /// Capacity and block-count can be derived directly from it.
     ///
-    /// Capacity is the block `len` lands on rounded to the block's size.
-    /// Block count is just derived by `leading_zeroes` the `len`.
+    /// The reserved length(`res`) is the next value for length.
+    /// A value that differs from the length indicates that another thread is
+    /// currently validating indices.
+    /// In theory another thread can bump it and carefully initialize more
+    /// indices but this is very bug-prone so we don't actually do it.
     len_with_res: AtomicU32x2,
 }
 
-impl<T> Drop for SyncVec<T> {
+/// SAFETY:
+/// A very subtle point is that `resize_with()` moves `T` between
+/// thread boundries when it calls the `create_item` closure.
+unsafe impl<T> Sync for ConcurrentVec<T> where T: Sync + Send {}
+
+impl<T> Drop for ConcurrentVec<T> {
     fn drop(&mut self) {
         // Usually to share SyncVec an Arc is needed, the last thread will free
         // it because only it can mutably hold it, and so there is no way any
         // other thread is performing any operations on SyncVec.
 
-        let len_with_res = self.len_with_res.swap([0, 0], Ordering::SeqCst);
-        let blocks_n = Self::blocks_for(len_with_res[1] as usize);
+        let [len, res] = self.len_with_res.swap([0, 0], Ordering::SeqCst);
+        let blocks_n = Self::blocks_for(res as usize);
 
-        for i in 0..len_with_res[0] {
+        for i in 0..len {
             // SAFETY: All indices within the length part have been initialized.
             unsafe { self.get_ptr_unchecked(i as usize).drop_in_place() };
         }
@@ -58,7 +67,7 @@ impl<T> Drop for SyncVec<T> {
     }
 }
 
-impl<T> SyncVec<T>
+impl<T> ConcurrentVec<T>
 where
     T: Sized,
 {
@@ -99,6 +108,8 @@ where
     }
 
     pub fn new() -> Self {
+        const { assert!(std::mem::size_of::<T>() > 0, "T must be sized"); }
+
         Self {
             _marker: PhantomData,
             blocks: std::array::from_fn(|_| AtomicPtr::new(null_mut())),
@@ -108,7 +119,7 @@ where
 
     pub fn new_extended(new_len: usize, create_item: impl FnMut() -> T) -> Self {
         let v = Self::new();
-        v.extend_with(new_len, create_item).unwrap();
+        v.resize_with(new_len, create_item).unwrap();
         v
     }
 
@@ -123,11 +134,10 @@ where
 
     /// Returns a reference to an item at `i`. Or if the index is out of bounds `None`.
     pub fn get(&self, i: usize) -> Option<&T> {
-        if i >= self.len() {
+        let [len, _] = self.len_with_res.load(Ordering::Acquire);
+        if i >= len as usize {
             return None;
         }
-        // Synchronize with resize
-        crate::sync::atomic::fence(Ordering::Acquire);
 
         // SAFETY: Any index within `len` is initialized
         unsafe { Some(self.get_unchecked(i)) }
@@ -169,16 +179,22 @@ where
     /// Recommended usage is one master thread does the resizing,
     /// and others are readers, because failure can be expensive on
     /// the thread that loses in a conflict.
-    pub fn extend_with(
+    pub fn resize_with(
         &self,
         new_len: usize,
         mut create_item: impl FnMut() -> T,
     ) -> Result<usize, usize> {
-        let old_len_with_res = self.len_with_res.load(Ordering::Acquire);
-        let old_len = old_len_with_res[0] as usize;
+        let [old_len, old_res] = self.len_with_res.load(Ordering::Acquire);
+        let old_len = old_len as usize;
+        let old_res = old_res as usize;
 
         if new_len <= old_len {
+            // Do nothing if we don't increase size to preserve invariant.
             return Ok(new_len);
+        }
+        if old_len != old_res {
+            // Another thread is already resizing.
+            return Err(old_len);
         }
 
         let old_blocks_n = Self::blocks_for(old_len);
@@ -199,6 +215,7 @@ where
                 Ordering::Acquire,
             );
             if result.is_err() {
+                // We failed but we can still keep going.
                 // SAFETY: We failed so we still own the data, and it's not null.
                 unsafe { alloc::dealloc(new_block, layout) };
             }
@@ -208,7 +225,7 @@ where
         // Singaling that we have unique ownership over old_len..new_len
         self.len_with_res
             .compare_exchange(
-                old_len_with_res,
+                [old_len as u32, old_res as u32],
                 [old_len as u32, new_len as u32],
                 Ordering::AcqRel,
                 Ordering::Acquire,
@@ -233,10 +250,6 @@ where
             unsafe { item_ptr.write(create_item()) };
         }
 
-        // TODO: Are these fences correct?
-        // After writing all the new items
-        crate::sync::atomic::fence(Ordering::Release);
-
         // Now that we finished initializing synchronize length parth with
         // reserved part
         self.len_with_res
@@ -252,7 +265,7 @@ where
     }
 }
 
-impl<T> Index<usize> for SyncVec<T> {
+impl<T> Index<usize> for ConcurrentVec<T> {
     type Output = T;
 
     fn index(&self, index: usize) -> &Self::Output {
@@ -262,58 +275,55 @@ impl<T> Index<usize> for SyncVec<T> {
 
 #[cfg(test)]
 mod tests {
-    use crate::sync;
-
     use super::*;
-    use std::sync::{
-        Arc, RwLock,
-        atomic::Ordering::{Relaxed, Release},
+    use crate::sync::{
+        self, Arc, RwLock, atomic::{AtomicUsize, Ordering::{Relaxed, Release}},
     };
 
     #[test]
     fn item_index_to_block_index() {
-        assert_eq!(SyncVec::<u32>::block_index_at(0), 0);
-        assert_eq!(SyncVec::<u32>::block_index_at(1), 1);
-        assert_eq!(SyncVec::<u32>::block_index_at(2), 1);
-        assert_eq!(SyncVec::<u32>::block_index_at(3), 2);
-        assert_eq!(SyncVec::<u32>::block_index_at(4), 2);
-        assert_eq!(SyncVec::<u32>::block_index_at(5), 2);
-        assert_eq!(SyncVec::<u32>::block_index_at(6), 2);
-        assert_eq!(SyncVec::<u32>::block_index_at(7), 3);
-        assert_eq!(SyncVec::<u32>::block_index_at(62), 5);
+        assert_eq!(ConcurrentVec::<u32>::block_index_at(0), 0);
+        assert_eq!(ConcurrentVec::<u32>::block_index_at(1), 1);
+        assert_eq!(ConcurrentVec::<u32>::block_index_at(2), 1);
+        assert_eq!(ConcurrentVec::<u32>::block_index_at(3), 2);
+        assert_eq!(ConcurrentVec::<u32>::block_index_at(4), 2);
+        assert_eq!(ConcurrentVec::<u32>::block_index_at(5), 2);
+        assert_eq!(ConcurrentVec::<u32>::block_index_at(6), 2);
+        assert_eq!(ConcurrentVec::<u32>::block_index_at(7), 3);
+        assert_eq!(ConcurrentVec::<u32>::block_index_at(62), 5);
     }
 
     #[test]
     fn item_index_to_index_in_block() {
-        assert_eq!(SyncVec::<u32>::offset_in_block(0), 0);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(0), 0);
 
-        assert_eq!(SyncVec::<u32>::offset_in_block(1), 0);
-        assert_eq!(SyncVec::<u32>::offset_in_block(2), 1);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(1), 0);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(2), 1);
 
-        assert_eq!(SyncVec::<u32>::offset_in_block(3), 0);
-        assert_eq!(SyncVec::<u32>::offset_in_block(4), 1);
-        assert_eq!(SyncVec::<u32>::offset_in_block(5), 2);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(3), 0);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(4), 1);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(5), 2);
 
-        assert_eq!(SyncVec::<u32>::offset_in_block(7), 0);
-        assert_eq!(SyncVec::<u32>::offset_in_block(8), 1);
-        assert_eq!(SyncVec::<u32>::offset_in_block(9), 2);
-        assert_eq!(SyncVec::<u32>::offset_in_block(14), 7);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(7), 0);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(8), 1);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(9), 2);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(14), 7);
 
-        assert_eq!(SyncVec::<u32>::offset_in_block(15), 0);
-        assert_eq!(SyncVec::<u32>::offset_in_block(16), 1);
-        assert_eq!(SyncVec::<u32>::offset_in_block(17), 2);
-        assert_eq!(SyncVec::<u32>::offset_in_block(18), 3);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(15), 0);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(16), 1);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(17), 2);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(18), 3);
 
-        assert_eq!(SyncVec::<u32>::offset_in_block(64), 1);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(64), 1);
 
-        assert_eq!(SyncVec::<u32>::offset_in_block(32), 1);
+        assert_eq!(ConcurrentVec::<u32>::offset_in_block(32), 1);
     }
 
     #[test]
     fn single_thread_extend_sanity() {
-        let vec = SyncVec::<RwLock<String>>::new();
+        let vec = ConcurrentVec::<RwLock<String>>::new();
         let mut i = 0;
-        vec.extend_with(100, || {
+        vec.resize_with(100, || {
             let s = RwLock::new(format!("Hello{}", i));
             i += 1;
             s
@@ -333,17 +343,21 @@ mod tests {
     #[test]
     fn multi_thread_extend_sanity() {
         crate::sync::model(16, || {
-            let vec = Arc::new(SyncVec::<sync::SyncUnsafeCell<i32>>::new_extended(3, || {
-                sync::SyncUnsafeCell::new(0)
-            }));
+            // TODO: Weak test
+            let vec = Arc::new(ConcurrentVec::<sync::SyncUnsafeCell<i32>>::new_extended(
+                3,
+                || sync::SyncUnsafeCell::new(0),
+            ));
 
-            let writers: Vec<_> = [1, 2].iter().map(|&i| {
-                let vec = vec.clone();
-                sync::thread::spawn(move || {
-                    _ = vec.extend_with(8, || sync::SyncUnsafeCell::new(i));
+            let writers: Vec<_> = [1, 2]
+                .iter()
+                .map(|&i| {
+                    let vec = vec.clone();
+                    sync::thread::spawn(move || {
+                        _ = vec.resize_with(8, || sync::SyncUnsafeCell::new(i));
+                    })
                 })
-            })
-            .collect();
+                .collect();
 
             if let Some(item) = vec.get(5) {
                 item.with(|value| _ = unsafe { *value });
@@ -358,33 +372,33 @@ mod tests {
     #[test]
     fn single_thread_extend_many_times() {
         crate::sync::model(16, || {
-            let vec = SyncVec::<RwLock<String>>::new();
+            let vec = ConcurrentVec::<RwLock<String>>::new();
             let mut i = 0;
-            vec.extend_with(53, || {
+            vec.resize_with(53, || {
                 let s = RwLock::new(format!("Hello{}", i));
                 i += 1;
                 s
             })
             .unwrap();
-            vec.extend_with(100, || {
+            vec.resize_with(100, || {
                 let s = RwLock::new(format!("Hello{}", i));
                 i += 1;
                 s
             })
             .unwrap();
-            vec.extend_with(103, || {
+            vec.resize_with(103, || {
                 let s = RwLock::new(format!("Hello{}", i));
                 i += 1;
                 s
             })
             .unwrap();
-            vec.extend_with(110, || {
+            vec.resize_with(110, || {
                 let s = RwLock::new(format!("Hello{}", i));
                 i += 1;
                 s
             })
             .unwrap();
-            vec.extend_with(300, || {
+            vec.resize_with(300, || {
                 let s = RwLock::new(format!("Hello{}", i));
                 i += 1;
                 s
@@ -420,13 +434,13 @@ mod tests {
     #[test]
     fn single_thread_drops() {
         crate::sync::model(16, || {
-            let vec = SyncVec::<CountDrops>::new();
+            let vec = ConcurrentVec::<CountDrops>::new();
 
             // We set a few of the items to point to counter1.
             let counter0 = Arc::new(AtomicUsize::new(0));
             let counter1 = Arc::new(AtomicUsize::new(0));
 
-            vec.extend_with(500, || CountDrops {
+            vec.resize_with(500, || CountDrops {
                 counter: RwLock::new(counter0.clone()),
             })
             .unwrap();

@@ -1,11 +1,8 @@
-use std::{
-    any::Any,
-    collections::HashMap,
-    io::BufRead,
-};
+use std::{collections::HashMap, io::BufRead};
 
 use crate::sync::{
-    Arc, Mutex, OnceLock, SyncUnsafeCell, SyncVec, atomic::{AtomicU32, Ordering},
+    ConcurrentVec, Mutex, OnceLock, SyncUnsafeCell,
+    atomic::{AtomicU32, Ordering},
 };
 
 use crate::{
@@ -46,7 +43,7 @@ pub struct Storage<T> {
     /// - [`Storage::bitset`] must always reflect the validity of each slot.
     /// - Already partly upheld by [`SyncVec`], each valid slot must not change its memory address
     ///   from the moment of initial allocation. This includes **swapping it or moving it out**.
-    slots: SyncVec<UnsafeSlot<T>>,
+    slots: ConcurrentVec<UnsafeSlot<T>>,
     path_to_bit: Mutex<HashMap<String, GenBit>>,
     parser: Mutex<Box<dyn Parser<Parsed = T>>>,
 }
@@ -58,7 +55,7 @@ where
     pub fn new() -> Self {
         Self {
             bitset: Mutex::new(GenBitSet::new(1)),
-            slots: SyncVec::new_extended(1, || Default::default()),
+            slots: ConcurrentVec::new_extended(1, || Default::default()),
             path_to_bit: Mutex::new(HashMap::new()),
             parser: Mutex::new(Box::new(parser::FailingParser::<T>::new())),
         }
@@ -153,7 +150,7 @@ where
         let bit = bit.unwrap_or_else(|| {
             let new_size = bitset.capacity() * 2;
 
-            if let Err(size) = self.slots.extend_with(new_size, || Default::default()) {
+            if let Err(size) = self.slots.resize_with(new_size, || Default::default()) {
                 if size < new_size {
                     log::warn!("Another thread tried to resize the slots vector to {} but we need it to be at least {}", size, new_size);
                 } else {
@@ -230,7 +227,11 @@ where
     /// - Ensure that the reference counter is 0.
     unsafe fn evict_unchecked(&self, bit: GenBit) {
         // TODO: STALE SAFETY: Guaranteed by caller that the index is valid
-        let slot = unsafe { self.slots.get_unchecked(bit.index()).with_mut(|p| p.as_mut_unchecked()) };
+        let slot = unsafe {
+            self.slots
+                .get_unchecked(bit.index())
+                .with_mut(|p| p.as_mut_unchecked())
+        };
 
         let path = std::mem::take(&mut slot.as_mut().unwrap().path);
         self.path_to_bit.lock().unwrap().remove(&path);

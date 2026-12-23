@@ -1,6 +1,6 @@
 use std::sync;
 
-use crate::{amn::Asset, hawk::{Mesh, shared::CameraShared}, mem::GenBit, mlab::{self, Rigid3}};
+use crate::{amn::Asset, hawk::{Mesh, camera_shared::CameraShared}, mem::GenBit, mlab::{self, Rigid3}};
 
 #[repr(C)]
 #[derive(bytemuck::Pod, bytemuck::Zeroable, Clone, Copy)]

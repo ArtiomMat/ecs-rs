@@ -2,7 +2,7 @@ use std::sync;
 
 use crate::{
     amn,
-    hawk::{GpuDevice, agpu, camera::shared::CameraShared},
+    hawk::{GpuDevice, agpu, camera::camera_shared::CameraShared},
     mem::GenBit,
     mlab::{Vec2, Vec3, Vec4},
 };

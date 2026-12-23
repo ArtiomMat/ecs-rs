@@ -1,6 +1,11 @@
 use std::sync::Arc;
 
-use crate::{amn::Asset, hawk::{Frame, GpuDevice, Mesh, Object, camera::render_command_writer::RenderCommandWriter, shared::CameraShared}, mlab::Rigid3};
+use crate::{
+    amn::Asset, hawk::{
+        Frame, GpuDevice, Mesh, Object, camera::render_command_writer::RenderCommandWriter,
+        camera_shared::CameraShared,
+    }, mlab::{self, Mat4, Rigid3},
+};
 
 pub struct SolidRenderCommand {
     pub(super) mesh: Asset<Mesh>,
@@ -17,7 +22,9 @@ pub struct Camera {
     /// the vectors inside keep growing and remain alive.
     render_commands: RenderCommands,
     shared: Arc<CameraShared>,
-    pub fov: f32,
+    transform: Rigid3,
+    // pub fov: f32,
+    view_matrix: Mat4,
 }
 
 impl Camera {
@@ -25,21 +32,42 @@ impl Camera {
         Self {
             render_commands: Default::default(),
             shared: gpu.camera_shared(),
-            fov: 100.0,
+            transform: Rigid3::IDENTITY,
+            view_matrix: mlab::perspective_matrix(100.0, 1.0, 0.001, 1000.0),
+        }
+    }
+
+    fn render_to_pass(&self, pass: &mut wgpu::RenderPass) {
+        pass.set_pipeline(&self.shared.solid_pipeline);
+        for solid in self.render_commands.solids.iter() {
+            let Ok(mesh) = solid.mesh.get() else {
+                continue;
+            };
+            pass.set_vertex_buffer(0, mesh.vertex_array.buffer().slice(..));
+            pass.set_index_buffer(
+                mesh.index_array.buffer().slice(..),
+                wgpu::IndexFormat::Uint32,
+            );
+            pass.draw_indexed(0..(mesh.index_array.len() as u32), 0, 0..1);
         }
     }
 
     /// Can be called multiple times, e.g. once for the world and once for view-models.
-    pub fn render(&mut self, frame: &Frame, clear: bool, f: impl FnOnce(&mut RenderCommandWriter)) {
+    pub fn render(
+        &mut self,
+        frame: &Frame,
+        clear: bool,
+        write_commands: impl FnOnce(&mut RenderCommandWriter),
+    ) {
         let gpu = frame.gpu;
 
         let mut encoder = gpu
             .device
-            .create_command_encoder(&wgpu::wgt::CommandEncoderDescriptor { label: None });
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
 
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("clear"),
+                label: Some("Camera"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &frame.texture_view,
                     depth_slice: None, // required field in recent wgpu
@@ -47,7 +75,7 @@ impl Camera {
                     ops: wgpu::Operations {
                         load: if clear {
                             wgpu::LoadOp::Clear(wgpu::Color {
-                                r: 0.1,
+                                r: 0.0,
                                 g: 0.0,
                                 b: 0.0,
                                 a: 1.0,
@@ -64,24 +92,11 @@ impl Camera {
                 multiview_mask: None,
             });
 
-            let mut r_cmd = RenderCommandWriter {
-                gpu,
-                commands: &mut self.render_commands,
-                persist_lights: false,
-            };
-            f(&mut r_cmd);
+            let mut r_cmd = RenderCommandWriter::new(gpu, &mut self.render_commands);
+            write_commands(&mut r_cmd);
             let keep_lights = r_cmd.persist_lights;
 
-            // RENDERING
-            pass.set_pipeline(&self.shared.solid_pipeline);
-            for solid in self.render_commands.solids.iter() {
-                let Ok(mesh) = solid.mesh.get() else {
-                    continue;
-                };
-                pass.set_vertex_buffer(0, mesh.vertex_array.buffer().slice(..));
-                pass.set_index_buffer(mesh.index_array.buffer().slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..(mesh.index_array.len() as u32), 0, 0..1);
-            }
+            self.render_to_pass(&mut pass);
 
             self.render_commands.solids.clear();
             if !keep_lights {

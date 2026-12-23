@@ -22,7 +22,19 @@ pub struct Rigid3 {
 }
 
 impl Rigid3 {
+    pub const IDENTITY: Self = Self {
+        rotation: Quat::IDENTITY,
+        translation: Vec3::ZERO,
+        scale: Vec3::ONE,
+        _pad: [0.0; 2],
+    };
+
     pub fn to_cols_array(self) -> [f32; 12] {
-        Affine3::from_scale_rotation_translation(self.scale, self.rotation, self.translation).to_cols_array()
+        Affine3::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
+            .to_cols_array()
     }
+}
+
+pub fn perspective_matrix(fov: f32, a: f32, far: f32, near: f32) -> Mat4 {
+    glam::camera::rh::proj::directx::perspective(fov, a, near, far)
 }

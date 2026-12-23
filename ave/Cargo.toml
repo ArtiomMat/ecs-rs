@@ -33,12 +33,10 @@ glam = { version = "0.33.0", features = [
 fastrand = "2.4.1"
 # Profiling
 profiling = "1.0"
+# Testing
+loom = { version = "0.7", optional = true }
+shuttle = { version = "0.9", optional = true }
 
-# Multi-threading testing
-[target.'cfg(ave_loom)'.dependencies]
-loom = "0.7"
-[target.'cfg(ave_shuttle)'.dependencies]
-shuttle = "0.9"
-# Since Rust 1.80, unknown cfgs trigger `unexpected_cfgs` warnings.
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(ave_loom)', 'cfg(ave_shuttle)'] }
+[features]
+loom = ["profiling/profile-with-puffin", "dep:loom"]
+shuttle = ["profiling/profile-with-puffin", "dep:shuttle"]

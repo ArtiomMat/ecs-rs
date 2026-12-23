@@ -9,7 +9,7 @@ pub use mesh::Mesh;
 pub use object::Object;
 pub use camera::camera::Camera;
 
-use camera::shared;
+use camera::camera_shared;
 
 pub mod color;
 pub mod frame;

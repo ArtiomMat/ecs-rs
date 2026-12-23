@@ -1,8 +1,12 @@
 use std::{
-    any::{Any, TypeId}, collections::HashMap, io, sync::{
-        Arc, Mutex, atomic::{AtomicBool, Ordering::Release}, mpsc::{Sender, SyncSender, channel, sync_channel},
-    }, thread,
+    any::{Any, TypeId}, collections::HashMap, io,
 };
+
+use std::sync::{
+    Arc, Mutex, atomic::{AtomicBool, Ordering::Release}, mpsc::{Sender, SyncSender, channel, sync_channel}
+};
+
+use std::thread;
 
 use crate::amn::{
     Parser, Streamer,
@@ -47,7 +51,7 @@ impl SharedLoader {
 }
 
 pub struct Loader {
-    workers: Vec<std::thread::JoinHandle<worker::Result>>,
+    workers: Vec<thread::JoinHandle<worker::Result>>,
     shared: Arc<SharedLoader>,
     // TODO: Expand to SharedLoader later when parsers will want to also load assets internally.
     worker_jobs: SyncSender<WorkerJob>,

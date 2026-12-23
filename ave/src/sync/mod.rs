@@ -8,37 +8,37 @@
 //! - Shuttle tests.
 //! - Regular STD game when no config is enabled.
 
-#[cfg(all(loom, shuttle))]
+#[cfg(all(feature = "loom", feature = "shuttle"))]
 compile_error!("Can't have cfg(ave_loom) and cfg(ave_shuttle) enabled in the same time");
 
-#[cfg(ave_loom)]
+#[cfg(feature = "loom")]
 pub use loom::{
     hint,
-    sync::{Arc, Condvar, Mutex, MutexGuard, RwLock},
+    sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, mpsc},
     thread,
 };
 
-#[cfg(ave_shuttle)]
+#[cfg(feature = "shuttle")]
 pub use shuttle::{
     hint,
-    sync::{Arc, Condvar, Mutex, MutexGuard, RwLock},
+    sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, mpsc},
     thread,
 };
 
-#[cfg(not(any(ave_loom, ave_shuttle)))]
+#[cfg(not(any(feature = "loom", feature = "shuttle")))]
 pub use std::{
     hint,
-    sync::{Arc, Condvar, Mutex, MutexGuard, RwLock},
+    sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, mpsc},
     thread,
 };
 
+pub use concurrent_vec::ConcurrentVec;
 pub use once_lock::OnceLock;
 pub use sync_unsafe_cell::SyncUnsafeCell;
-pub use sync_vec::SyncVec;
 pub use unsafe_cell::UnsafeCell;
 
+pub mod concurrent_vec;
 pub mod sync_unsafe_cell;
-pub mod sync_vec;
 pub mod unsafe_cell;
 
 pub mod atomic;
@@ -51,10 +51,10 @@ mod once_lock;
 ///
 /// `_iterations` is ignored unless we use [`shuttle`].
 fn model(_iterations: usize, f: impl Fn() + Sync + Send + 'static) {
-    #[cfg(ave_loom)]
+    #[cfg(feature = "loom")]
     loom::model(f);
-    #[cfg(ave_shuttle)]
+    #[cfg(feature = "shuttle")]
     shuttle::check_random(f, _iterations);
-    #[cfg(not(ave_loom))]
+    #[cfg(not(feature = "loom"))]
     f();
 }

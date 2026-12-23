@@ -1,7 +1,6 @@
-use std::{
-    marker::PhantomData,
-    sync::{self, Arc},
-};
+use std::marker::PhantomData;
+
+use std::sync::{self, Arc};
 
 use crate::{
     amn::{parser::ParseError, storage::Storage, streamer::StreamError},

@@ -1,16 +1,16 @@
-#[cfg(not(any(ave_loom, ave_shuttle)))]
+#[cfg(not(any(feature = "loom", feature = "shuttle")))]
 pub use std::sync::OnceLock;
 
-#[cfg(any(ave_loom, ave_shuttle))]
+#[cfg(any(feature = "loom", feature = "shuttle"))]
 use std::sync::{Mutex, Condvar};
 
-#[cfg(any(ave_loom, ave_shuttle))]
+#[cfg(any(feature = "loom", feature = "shuttle"))]
 pub struct OnceLock<T> {
     m: Mutex<Option<T>>,
     cv: Condvar,
 }
 
-#[cfg(any(ave_loom, ave_shuttle))]
+#[cfg(any(feature = "loom", feature = "shuttle"))]
 impl<T> OnceLock<T> {
     pub fn new() -> Self {
         Self {

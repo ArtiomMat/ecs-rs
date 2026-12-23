@@ -1,3 +1,3 @@
 pub mod camera;
-pub mod shared;
+pub mod camera_shared;
 pub mod render_command_writer;
