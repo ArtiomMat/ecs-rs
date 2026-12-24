@@ -10,8 +10,8 @@
 //! Now making assets able to reference back into the loader
 
 pub use asset::{Asset, Error};
-pub use loader::Loader;
-pub use parser::{FailingParser, ParseError, Parser};
+pub use loader::{Loader, SharedLoader};
+pub use parser::{LoadingParser, FailingParser, ParseError, BasicParser};
 pub use streamer::{StreamError, Streamer, FsStreamer};
 
 pub mod asset;

@@ -41,6 +41,11 @@ Cons:
 * One thread can get saturated very fast.
 * Completely incompatible with `WASM` as of its design.
 
+## Stream vs Parsing
+
+> TODO: Discuss decoupling reasons and the fact that parsers can access the shared
+> loader state to make recursive loading possible.
+
 ## `Asset<T>`
 
 After the asset handle is returned, you no longer need to be aware of the
@@ -57,7 +62,7 @@ Cons:
 ## `Storage<T>`
 
 > TODO: Discuss disatvantage for hot-reloading due to usage of `OnceLock` and that it was
-still chosen because `RwLock` can tank performance in high contention.
+> still chosen because `RwLock` can tank performance in high contention.
 
 # Benchmarks
 

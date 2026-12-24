@@ -32,7 +32,7 @@ where
     T: Send + Sync + 'static,
 {
     _phantom: PhantomData<fn() -> T>,
-    bit: GenBit,
+    pub(super) bit: GenBit,
     storage: sync::Weak<Storage<T>>,
 }
 
@@ -70,6 +70,16 @@ where
         })
     }
 
+    /// # Deadlock
+    ///
+    /// Loader owning thread is safe.
+    ///
+    /// Parsers are only allowed to wait on sync-loaded assets(because loading
+    /// will not be deferred into the worker queue).
+    ///
+    /// Otherwise if a parser waits on an async-loaded asset it will deadlock
+    /// on single-worker setups, and trying your luck on multi-worker setups
+    /// still invites deadlocks during saturation.
     pub fn wait<'a>(&'a self) -> Result<&'a T, Error> {
         let storage = self.storage.upgrade().ok_or(Error::Orphan)?;
         let unsafe_slot = storage.get_unsafe_slot(self.bit).unwrap();

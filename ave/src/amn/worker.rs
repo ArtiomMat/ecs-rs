@@ -31,16 +31,16 @@ pub enum WorkerJob {
     Load {
         bit: GenBit,
         path: String,
-        f: fn(&SharedLoader, GenBit, String) -> Result,
+        f: fn(&SharedLoader, GenBit, String),
     },
     // TODO: Currently unused because it's hard to make Asset<T>
     // send the job.
     /// If we have a thread why not evict through it too.
     Evict {
         bit: GenBit,
-        f: fn(&SharedLoader, GenBit) -> Result,
+        f: fn(&SharedLoader, GenBit),
     },
-    /// Sent to just wake up the worker so it does checks.
+    /// Sent to just wake up the worker so it does runchecks.
     WakeUp,
 }
 
@@ -58,29 +58,27 @@ impl WorkerJob {
                     let mut stream_result = streamer.stream(&path);
 
                     let storage = shared.storage::<T>();
-                    if !storage.parse_and_store(&mut stream_result, bit) {
+                    if !storage.parse_and_store(shared, &mut stream_result, bit) {
                         log::debug!("Too late on {:?}", bit);
-                        return Ok(());
+                        return;
                     }
 
-                    return Ok(()); // TODO: Currently the first streamer is the absolute result even on failure.
+                    return; // TODO: Currently the first streamer is the absolute result even on failure.
                 }
 
                 let storage = shared.storage::<T>();
-                if !storage.parse_and_store(&mut Err(StreamError::NotFound(path.clone())), bit) {
-                    return Ok(());
+                if !storage.parse_and_store(shared, &mut Err(StreamError::NotFound(path.clone())), bit) {
+                    return;
                 }
-
-                Ok(())
             },
         }
     }
 
-    pub fn run(self, shared: &SharedLoader) -> Result {
+    pub fn run(self, shared: &SharedLoader) {
         match self {
             WorkerJob::Load { bit, path, f } => f(shared, bit, path),
-            WorkerJob::Evict { bit, f } => todo!(),
-            WorkerJob::WakeUp => Ok(()),
+            WorkerJob::Evict { .. } => todo!(),
+            WorkerJob::WakeUp => {},
         }
     }
 }
@@ -98,7 +96,7 @@ impl Worker {
     pub fn work(self) -> Result {
         while !self.canceled() {
             match self.jobs.recv() {
-                Ok(job) => job.run(&self.shared)?,
+                Ok(job) => job.run(&self.shared),
                 Err(e) => {
                     log::error!("Error receiving a job: {}", e);
                     return Err(e.into());

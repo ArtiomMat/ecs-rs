@@ -1,15 +1,15 @@
 use std::{collections::HashMap, io::BufRead};
 
-use crate::sync::{
+use crate::{amn::{SharedLoader, parser::LoadingParser}, sync::{
     ConcurrentVec, Mutex, OnceLock, SyncUnsafeCell,
     atomic::{AtomicU32, Ordering},
-};
+}};
 
 use crate::{
     amn::{
         StreamError,
         asset::Error,
-        parser::{self, Parser},
+        parser::{self},
     },
     mem::{GenBit, GenBitSet},
 };
@@ -35,6 +35,7 @@ pub struct Storage<T> {
     /// [`SyncVec`] only gives `&T` so [`UnsafeSlot`] gives us interior mutability.
     /// We require mutability for eviction, to reset a 0-refrence slot to `None`.
     ///
+    /// # Safety
     /// Due to use of [`UnsafeSlot`] we need to ensure the following **VITAL** invariants hold:
     /// - The refcount of a slot must always mirror the count of living [`Asset`]s
     ///   indexing it. Almost all soundness relies on this invariant.
@@ -45,7 +46,7 @@ pub struct Storage<T> {
     ///   from the moment of initial allocation. This includes **swapping it or moving it out**.
     slots: ConcurrentVec<UnsafeSlot<T>>,
     path_to_bit: Mutex<HashMap<String, GenBit>>,
-    parser: Mutex<Box<dyn Parser<Parsed = T>>>,
+    parser: Mutex<Box<dyn LoadingParser<Parsed = T>>>,
 }
 
 impl<T> Storage<T>
@@ -73,8 +74,8 @@ where
 
     pub fn replace_parser(
         &self,
-        p: impl Parser<Parsed = T> + 'static,
-    ) -> Box<dyn Parser<Parsed = T>> {
+        p: impl LoadingParser<Parsed = T> + 'static,
+    ) -> Box<dyn LoadingParser<Parsed = T>> {
         std::mem::replace(&mut *self.parser.lock().unwrap(), Box::new(p))
     }
 
@@ -189,6 +190,7 @@ where
     #[must_use]
     pub fn parse_and_store(
         &self,
+        shared_loader: &SharedLoader,
         stream_result: &mut Result<Box<dyn BufRead>, StreamError>,
         bit: GenBit,
     ) -> bool {
@@ -198,7 +200,7 @@ where
                     .parser
                     .lock()
                     .unwrap()
-                    .parse(r)
+                    .parse(r, shared_loader)
                     .map_err(|e| Error::Parse(e));
                 self.store(bit, result)
             }

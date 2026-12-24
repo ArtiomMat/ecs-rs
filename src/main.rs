@@ -2,7 +2,7 @@ use std::{io::BufRead, sync::Arc};
 
 use ave::{
     amn,
-    amn::{FsStreamer, ParseError, Parser},
+    amn::{FsStreamer, ParseError, BasicParser},
     ecs, hawk,
     hawk::{GpuDevice, Camera},
     video,
@@ -43,7 +43,7 @@ fn check_enemy_and_player(
 
 struct StringParser {}
 
-impl Parser for StringParser {
+impl BasicParser for StringParser {
     fn parse(&self, r: &mut dyn BufRead) -> Result<String, ParseError> {
         let mut s = String::new();
         r.read_to_string(&mut s)
@@ -56,7 +56,7 @@ impl Parser for StringParser {
 
 pub struct FuckmanGame {
     gpu: GpuDevice,
-    camera: Camera,
+    // camera: Camera,
     window: Arc<Window>,
 }
 
@@ -74,9 +74,10 @@ impl ave::game::Game for FuckmanGame {
 
         loader.load::<String>("mesh/null3");
         loader.load::<String>("mesh/null2");
+        let asset = loader.load_sync::<String>("Cargo.lock");
         let asset = loader.load::<String>("Cargo.lock");
         let asset = loader.load::<String>("Cargo.lock");
-        let asset = loader.load::<String>("Cargo.lock");
+        let asset = loader.load_sync::<String>(".gitignore");
         let asset = loader.load::<String>(".gitignore");
 
         let v = asset.get();
@@ -106,7 +107,7 @@ impl ave::game::Game for FuckmanGame {
         Ok(Self {
             gpu,
             window,
-            camera,
+            // camera,
         })
     }
 
@@ -116,10 +117,10 @@ impl ave::game::Game for FuckmanGame {
             ave::game::EngineEvent::Resize(size) => self.gpu.resize(size),
             ave::game::EngineEvent::Draw => {
                 if let Some(frame) = self.gpu.begin_frame().expect("Failed to begin frame") {
-                    self.camera.render(&frame, true, |r| {
-                        r.persist_lights();
-                    });
-                    self.camera.render(&frame, false, |r| {});
+                    // self.camera.render(&frame, true, |r| {
+                    //     r.persist_lights();
+                    // });
+                    // self.camera.render(&frame, false, |r| {});
                     frame.end();
                 };
 
