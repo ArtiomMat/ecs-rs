@@ -191,7 +191,7 @@ impl GpuDevice {
         }
     }
 
-    pub(super) fn camera_shared(&self) -> Arc<CameraShared> {
+    pub(crate) fn camera_shared(&self) -> Arc<CameraShared> {
         self.camera_shared.get_or_init(|| Arc::new(CameraShared::new(self))).clone()
     }
 }

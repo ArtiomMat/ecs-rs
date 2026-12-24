@@ -73,7 +73,7 @@ impl MeshParser {
     }
 }
 
-impl amn::Parser for MeshParser {
+impl amn::BasicParser for MeshParser {
     type Parsed = Mesh;
 
     fn parse(

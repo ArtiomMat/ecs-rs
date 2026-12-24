@@ -16,7 +16,9 @@ use crate::{
 pub struct CameraShared {
     // /// Transparent/blended object pipeline
     // glass_pipeline: wgpu::RenderPipeline,
+    /// Liquids pipeline
     // liquid_pipeline: wgpu::RenderPipeline,
+    /// Particle pipeline
     // effect_pipeline: wgpu::RenderPipeline,
     /// Opaque object pipeline
     pub solid_pipeline: wgpu::RenderPipeline,
@@ -34,161 +36,186 @@ pub struct CameraShared {
 
 impl CameraShared {
     pub fn new(gpu: &GpuDevice) -> Self {
-        let shader_module = gpu
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("solid"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("../agpu/solid.wgsl").into()),
-            });
-
-        let solid_pipeline = gpu
-            .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("solid_pipeline"),
-                layout: None,
-                vertex: wgpu::VertexState {
-                    module: &shader_module,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<Vertex>() as u64,
-                        attributes: &Vertex::attributes(),
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                    })],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader_module,
-                    entry_point: Some("fs_main"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: gpu.config.format,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::all(),
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: Some(wgpu::Face::Back),
-                    unclipped_depth: false,
-                    polygon_mode: wgpu::PolygonMode::Fill,
-                    conservative: false,
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState {
-                    count: 1,
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
-                },
-                multiview_mask: None,
-                cache: None,
-            });
-
-        let object_bind_group_layout =
-            gpu.device
-                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("Object"),
-                    entries: &[wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: true,
-                            min_binding_size: NonZero::new(
-                                std::mem::size_of::<ObjectUniform>() as u64
-                            ),
-                        },
-                        count: None,
-                    }],
+        gpu.with_validation_scope(|gpu| {
+            let shader_module = gpu
+                .device
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("solid"),
+                    source: wgpu::ShaderSource::Wgsl(include_str!("../agpu/solid.wgsl").into()),
                 });
-        let mesh_bind_group_layout =
-            gpu.device
-                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("Mesh"),
-                    entries: &[
-                        wgpu::BindGroupLayoutEntry {
+
+            let object_bind_group_layout =
+                gpu.device
+                    .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                        label: Some("Object"),
+                        entries: &[wgpu::BindGroupLayoutEntry {
                             binding: 0,
                             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                             ty: wgpu::BindingType::Buffer {
                                 ty: wgpu::BufferBindingType::Uniform,
                                 has_dynamic_offset: true,
                                 min_binding_size: NonZero::new(
-                                    std::mem::size_of::<MeshUniform>() as u64
+                                    std::mem::size_of::<ObjectUniform>() as u64,
                                 ),
                             },
                             count: None,
-                        },
-                        // Color texture
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 1,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Texture {
-                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                                view_dimension: wgpu::TextureViewDimension::D2,
-                                multisampled: false,
+                        }],
+                    });
+
+            let mesh_bind_group_layout =
+                gpu.device
+                    .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                        label: Some("Mesh"),
+                        entries: &[
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 0,
+                                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                                ty: wgpu::BindingType::Buffer {
+                                    ty: wgpu::BufferBindingType::Uniform,
+                                    has_dynamic_offset: true,
+                                    min_binding_size: NonZero::new(
+                                        std::mem::size_of::<MeshUniform>() as u64,
+                                    ),
+                                },
+                                count: None,
                             },
-                            count: None,
-                        },
-                        // Normal
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 2,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Texture {
-                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                                view_dimension: wgpu::TextureViewDimension::D2,
-                                multisampled: false,
+                            // Color texture. (RGB)
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 1,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Texture {
+                                    sample_type: wgpu::TextureSampleType::Float {
+                                        filterable: true,
+                                    },
+                                    view_dimension: wgpu::TextureViewDimension::D2,
+                                    multisampled: false,
+                                },
+                                count: None,
                             },
-                            count: None,
-                        },
-                        // Metallic, Roughness, IOR.
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 3,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Texture {
-                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                                view_dimension: wgpu::TextureViewDimension::D2,
-                                multisampled: false,
+                            // Normal. (RGB)
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 2,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Texture {
+                                    sample_type: wgpu::TextureSampleType::Float {
+                                        filterable: true,
+                                    },
+                                    view_dimension: wgpu::TextureViewDimension::D2,
+                                    multisampled: false,
+                                },
+                                count: None,
                             },
-                            count: None,
-                        },
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 4,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Texture {
-                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                                view_dimension: wgpu::TextureViewDimension::D2,
-                                multisampled: false,
+                            // Metallic, Roughness, IOR. (RGB)
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 3,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Texture {
+                                    sample_type: wgpu::TextureSampleType::Float {
+                                        filterable: true,
+                                    },
+                                    view_dimension: wgpu::TextureViewDimension::D2,
+                                    multisampled: false,
+                                },
+                                count: None,
                             },
-                            count: None,
-                        },
+                            // Emissive (RGB HDR).
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 4,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Texture {
+                                    sample_type: wgpu::TextureSampleType::Float {
+                                        filterable: true,
+                                    },
+                                    view_dimension: wgpu::TextureViewDimension::D2,
+                                    multisampled: false,
+                                },
+                                count: None,
+                            },
+                        ],
+                    });
+
+            let solid_layout = gpu
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("Solid"),
+                    bind_group_layouts: &[
+                        Some(&mesh_bind_group_layout),
+                        Some(&object_bind_group_layout),
                     ],
+                    immediate_size: 0,
                 });
-        Self {
-            solid_pipeline,
-            // glass_pipeline: todo!(),
-            object_uniforms: agpu::StableArray::create(
-                &gpu.device,
-                &agpu::ArrayDescriptor {
-                    label: Some("Camera object uniforms"),
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
-                    len: 16,
-                    mapped_at_creation: false,
-                },
-            ),
-            mesh_uniforms: agpu::StableArray::create(
-                &gpu.device,
-                &agpu::ArrayDescriptor {
-                    label: Some("Camera mesh uniforms"),
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
-                    len: 16,
-                    mapped_at_creation: false,
-                },
-            ),
-            mesh_uniforms_bitset: Mutex::new(GenBitSet::new(16)),
-            object_bind_group_layout,
-            object_uniforms_bitset: Mutex::new(GenBitSet::new(16)),
-            mesh_bind_group_layout,
-        }
+
+            let solid_pipeline =
+                gpu.device
+                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("solid_pipeline"),
+                        layout: Some(&solid_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader_module,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: std::mem::size_of::<Vertex>() as u64,
+                                attributes: &Vertex::attributes(),
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                            })],
+                        },
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader_module,
+                            entry_point: Some("fs_main"),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: gpu.config.format,
+                                blend: None,
+                                write_mask: wgpu::ColorWrites::all(),
+                            })],
+                        }),
+                        primitive: wgpu::PrimitiveState {
+                            topology: wgpu::PrimitiveTopology::TriangleList,
+                            strip_index_format: None,
+                            front_face: wgpu::FrontFace::Ccw,
+                            cull_mode: Some(wgpu::Face::Back),
+                            unclipped_depth: false,
+                            polygon_mode: wgpu::PolygonMode::Fill,
+                            conservative: false,
+                        },
+                        depth_stencil: None,
+                        multisample: wgpu::MultisampleState {
+                            count: 1,
+                            mask: !0,
+                            alpha_to_coverage_enabled: false,
+                        },
+                        multiview_mask: None,
+                        cache: None,
+                    });
+
+            Self {
+                solid_pipeline,
+                // glass_pipeline: todo!(),
+                object_uniforms: agpu::StableArray::create(
+                    &gpu.device,
+                    &agpu::ArrayDescriptor {
+                        label: Some("Camera object uniforms"),
+                        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
+                        len: 16,
+                        mapped_at_creation: false,
+                    },
+                ),
+                mesh_uniforms: agpu::StableArray::create(
+                    &gpu.device,
+                    &agpu::ArrayDescriptor {
+                        label: Some("Camera mesh uniforms"),
+                        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
+                        len: 16,
+                        mapped_at_creation: false,
+                    },
+                ),
+                mesh_uniforms_bitset: Mutex::new(GenBitSet::new(16)),
+                object_bind_group_layout,
+                object_uniforms_bitset: Mutex::new(GenBitSet::new(16)),
+                mesh_bind_group_layout,
+            }
+        })
+        .unwrap()
     }
 }

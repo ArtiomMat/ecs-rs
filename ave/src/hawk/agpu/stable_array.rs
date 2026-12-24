@@ -68,8 +68,9 @@ where
     pub fn extend(&self, device: &wgpu::Device, len: usize) {
         let mut chunks = self.chunks.lock().unwrap();
         let old_len = self.len();
+        let mut capacity = self.capacity();
 
-        while self.capacity() < len {
+        while capacity < len {
             let chunk = agpu::Array::create(
                 device,
                 &agpu::ArrayDescriptor {
@@ -80,6 +81,7 @@ where
                 },
             );
             chunks.push(chunk);
+            capacity += CHUNK_LEN as usize;
         }
 
         self.len
