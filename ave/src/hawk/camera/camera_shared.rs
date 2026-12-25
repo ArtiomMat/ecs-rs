@@ -1,5 +1,6 @@
 use std::num::NonZero;
 
+
 use crate::{
     hawk::{
         GpuDevice, agpu,
@@ -139,8 +140,8 @@ impl CameraShared {
                 .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("Solid"),
                     bind_group_layouts: &[
-                        Some(&mesh_bind_group_layout),
-                        Some(&object_bind_group_layout),
+                        // Some(&mesh_bind_group_layout),
+                        // Some(&object_bind_group_layout),
                     ],
                     immediate_size: 0,
                 });
@@ -174,7 +175,8 @@ impl CameraShared {
                             topology: wgpu::PrimitiveTopology::TriangleList,
                             strip_index_format: None,
                             front_face: wgpu::FrontFace::Ccw,
-                            cull_mode: Some(wgpu::Face::Back),
+                            // cull_mode: Some(wgpu::Face::Back),
+                            cull_mode: None,
                             unclipped_depth: false,
                             polygon_mode: wgpu::PolygonMode::Fill,
                             conservative: false,

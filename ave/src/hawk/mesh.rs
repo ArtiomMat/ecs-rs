@@ -18,7 +18,7 @@ pub struct MeshUniform {
 }
 
 #[repr(C)]
-#[derive(bytemuck::Pod, bytemuck::Zeroable, Clone, Copy)]
+#[derive(Debug, bytemuck::Pod, bytemuck::Zeroable, Clone, Copy)]
 pub struct Vertex {
     position: Vec3,
     normal: Vec3,
@@ -37,6 +37,7 @@ impl Vertex {
     }
 }
 
+#[derive(Debug)]
 pub struct Mesh {
     pub(super) vertex_array: agpu::Array<Vertex>,
     pub(super) index_array: agpu::Array<u32>,
@@ -53,7 +54,7 @@ impl Drop for Mesh {
         let Ok(mut bitset) = shared.mesh_uniforms_bitset.lock() else {
             return; // Can't do our thing
         };
-        bitset.release(self.uniform_genbit);
+        _ = bitset.release(self.uniform_genbit);
     }
 }
 

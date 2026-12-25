@@ -1,7 +1,7 @@
 use std::{io::BufRead, sync::Arc};
 
 use ave::{
-    amn::{self, BasicParser, FsStreamer, ParseError}, ecs::{self, LastEvent}, hawk::{self, Camera, GpuDevice}, video::{self, Window},
+    amn::{self, BasicParser, FsStreamer, Loader, ParseError}, ecs::{self, LastEvent}, hawk::{self, Camera, GpuDevice, Mesh, Object, mesh::MeshParser}, video::{self, Window},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -63,8 +63,10 @@ impl BasicParser for StringParser {
 
 pub struct FuckmanGame {
     gpu: GpuDevice,
+    loader: Loader,
     camera: Camera,
     window: Arc<Window>,
+    object: Object,
 }
 
 impl ave::game::Game for FuckmanGame {
@@ -78,6 +80,7 @@ impl ave::game::Game for FuckmanGame {
         loader.push_streamer(FsStreamer::new("./"));
 
         loader.replace_parser(StringParser {});
+        loader.replace_parser(MeshParser::new(&gpu));
 
         loader.load::<String>("mesh/null3");
         loader.load::<String>("mesh/null2");
@@ -87,10 +90,15 @@ impl ave::game::Game for FuckmanGame {
         let asset = loader.load_sync::<String>(".gitignore");
         let asset = loader.load::<String>(".gitignore");
 
+        let cube_asset = loader.load_sync::<Mesh>("data/cube.glb");
+
+
         let v = asset.get();
         log::info!("Asset before waiting: {:?}", v);
-        let v = asset.wait();
+        let v = cube_asset.wait();
         log::info!("Asset after waiting: {:?}", v);
+
+        let object = Object::new(&gpu, cube_asset);
 
         let mut world = ecs::World::new();
         let e = world.spawn();
@@ -119,9 +127,11 @@ impl ave::game::Game for FuckmanGame {
         let camera = Camera::new(&gpu);
 
         Ok(Self {
+            loader,
             gpu,
             window,
             camera,
+            object,
         })
     }
 
@@ -132,9 +142,10 @@ impl ave::game::Game for FuckmanGame {
             ave::game::EngineEvent::Draw => {
                 if let Some(frame) = self.gpu.begin_frame().expect("Failed to begin frame") {
                     self.camera.render(&frame, true, |r| {
+                        r.object(&self.object);
                         r.persist_lights();
                     });
-                    self.camera.render(&frame, false, |r| {});
+                    // self.camera.render(&frame, false, |r| {});
                     frame.end();
                 };
 
