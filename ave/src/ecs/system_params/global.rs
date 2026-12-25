@@ -4,7 +4,6 @@ use crate::ecs::{
     borrow_checker::{BorrowChecker, BorrowStorage}, system::context::SystemContext, system_params::system_param::SystemParam,
 };
 
-use super::world_ptr::WorldPtr;
 
 impl<T> SystemParam for &T
 where

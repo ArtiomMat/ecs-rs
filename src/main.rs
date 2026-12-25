@@ -1,12 +1,7 @@
 use std::{io::BufRead, sync::Arc};
 
 use ave::{
-    amn,
-    amn::{FsStreamer, ParseError, BasicParser},
-    ecs, hawk,
-    hawk::{GpuDevice, Camera},
-    video,
-    video::Window,
+    amn::{self, BasicParser, FsStreamer, ParseError}, ecs::{self, LastEvent}, hawk::{self, Camera, GpuDevice}, video::{self, Window},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -39,6 +34,18 @@ fn check_enemy_and_player(
     for x in enemies.iter() {
         log::debug!("ENEMY: {:?} {:?}", x.0, x.1);
     }
+}
+
+fn fucker(
+    event: LastEvent<u32>,
+    camera: &mut Camera2,) {
+    log::info!("fucker() Called with {}", *event);
+}
+
+fn fucker2(
+    event: LastEvent<u32>,
+    camera: &mut Camera2,) {
+    log::info!("fucker2() Called with {}", *event);
 }
 
 struct StringParser {}
@@ -101,6 +108,13 @@ impl ave::game::Game for FuckmanGame {
         world.insert_global(Camera2 { x: 10 });
 
         world.run_system(check_enemy_and_player).unwrap();
+
+        world.get_event_storage_mut::<u32>().push_event_listener(fucker);
+        world.get_event_storage_mut::<u32>().push_event_listener(fucker2);
+
+        world.push_event(0u32);
+        world.push_event(1u32);
+        world.push_event(2u32);
 
         let camera = Camera::new(&gpu);
 

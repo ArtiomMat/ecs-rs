@@ -1,7 +1,6 @@
 use std::{
     any::{Any, TypeId},
     collections::HashMap,
-    default,
 };
 
 struct GlobalSystem;
@@ -28,9 +27,14 @@ impl<T> ResourceStorage<T> {
         self.resources.remove(&TypeId::of::<Sys>())
     }
 
-    pub fn get_or_insert<Sys: 'static>(&mut self, default: impl FnOnce() -> T) -> &mut T {
+    pub fn get_or_insert<S: 'static>(&mut self, default: impl FnOnce() -> T) -> &mut T {
+        self.get_or_insert_any(TypeId::of::<S>(), default)
+    }
+
+    /// Like [`Self::get_or_insert`] but with [`TypeId`]
+    pub fn get_or_insert_any(&mut self, type_id: TypeId, default: impl FnOnce() -> T) -> &mut T {
         self.resources
-            .entry(TypeId::of::<Sys>())
+            .entry(type_id)
             .or_insert_with(default)
     }
 

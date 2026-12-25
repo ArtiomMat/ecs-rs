@@ -6,7 +6,6 @@ use crate::ecs::{
     system::context::SystemContext,
     system_params::{
         query::QueryIter, query_filters::query_filter::QueryFilter, system_param::SystemParam,
-        world_ptr::WorldPtr,
     },
 };
 
@@ -66,7 +65,7 @@ mod tests {
     //! Tests here focus on valid inputs, ensuring they don't panic or UB(Which needs Miri but can be revealed via crashes)
 
     use super::*;
-    use crate::ecs::{self, World};
+    use crate::ecs::{self, World, system_params::world_ptr::WorldPtr};
 
     #[test]
     fn i8_and_i16_combinations() {

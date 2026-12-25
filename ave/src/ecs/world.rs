@@ -9,6 +9,7 @@ use crate::{
         entity::Entity,
         storages::{
             AnyComponentStorage, ComponentStorage, ResourceStorage,
+            event_storage::{AnyEventStorage, EventStroage},
             resource_storage::AnyResourceStorage,
         },
         system::{System, context::SystemContext},
@@ -49,6 +50,7 @@ pub struct World {
     component_storages: HashMap<TypeId, Box<dyn AnyComponentStorage>>,
     /// Maps the type of the resource itself to the resource storage.
     resource_storages: HashMap<TypeId, Box<dyn AnyResourceStorage>>,
+    event_storages: HashMap<TypeId, Box<dyn AnyEventStorage>>,
 }
 
 impl World {
@@ -57,6 +59,7 @@ impl World {
             entities_set: GenBitSet::new(8),
             component_storages: HashMap::new(),
             resource_storages: HashMap::new(),
+            event_storages: HashMap::new(),
             tick_count: 0,
         };
 
@@ -204,6 +207,61 @@ impl World {
         self.get_resource_storage_mut::<T>().remove_global()
     }
 
+    pub fn get_event_storage_mut<T: 'static>(&mut self) -> &mut EventStroage<T> {
+        let type_id = TypeId::of::<T>();
+
+        let type_erased: &mut dyn Any = &mut **self
+            .event_storages
+            .entry(type_id)
+            .or_insert(Box::new(EventStroage::<T>::new()));
+
+        type_erased.downcast_mut::<EventStroage<T>>().unwrap()
+    }
+
+    pub(super) fn get_event_storage<T: 'static>(&self) -> Option<&EventStroage<T>> {
+        let type_id = TypeId::of::<T>();
+
+        let type_erased: &dyn Any = &**self
+            .event_storages
+            .get(&type_id)?;
+
+        type_erased.downcast_ref::<EventStroage<T>>()
+    }
+
+    pub fn push_event_listener<T, M, S>(&mut self, sys: S)
+    where
+        S: System<M> + 'static,
+        T: 'static,
+    {
+        self.get_event_storage_mut::<T>().push_event_listener(sys);
+    }
+
+    pub fn push_event<T>(&mut self, event: T)
+    where
+        T: 'static,
+    {
+        let mut storage = std::mem::replace(
+            self.get_resource_storage_mut::<RanSystemResource>(),
+            ResourceStorage::new(),
+        );
+        let world = WorldPtr::new(self);
+        let tick = self.tick_count;
+
+        self.get_event_storage_mut::<T>().push(event, &mut |tid| {
+            let last_tick = storage
+                .get_or_insert_any(tid, || Default::default())
+                .last_tick;
+
+            SystemContext {
+                world,
+                last_tick: last_tick,
+                tick,
+            }
+        });
+
+        *self.get_resource_storage_mut::<RanSystemResource>() = storage;
+    }
+
     pub fn run_system<'w, M, S>(&'w mut self, mut sys: S) -> Option<S::Result>
     where
         S: System<M> + 'static,
@@ -232,6 +290,11 @@ impl World {
     }
 
     pub fn tick(&mut self) {
+        // Clear all events for next tick.
+        for storage in self.event_storages.values_mut() {
+            storage.clear();
+        }
+
         self.tick_count += 1;
     }
 
