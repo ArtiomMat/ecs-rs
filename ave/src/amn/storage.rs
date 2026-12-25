@@ -30,6 +30,8 @@ pub struct Storage<T> {
     /// leading to workers overriding new ones, even if there is one worker that
     /// sequentially loads and evicts it is better to play it safe.
     bitset: Mutex<GenBitSet>,
+    /// A slot is the actual owner of asset memory, each [`Asset`] points here.
+    ///
     /// Each bit index in [`Self::bitset`] refers to an index here.
     ///
     /// [`SyncVec`] only gives `&T` so [`UnsafeSlot`] gives us interior mutability.

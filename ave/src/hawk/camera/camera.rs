@@ -1,10 +1,12 @@
 use std::sync::Arc;
 
 use crate::{
-    amn::Asset, hawk::{
+    amn::Asset,
+    hawk::{
         Frame, GpuDevice, Mesh, Object, camera::render_command_writer::RenderCommandWriter,
         camera_shared::CameraShared,
-    }, mlab::{self, Mat4, Rigid3},
+    },
+    mlab::{self, Mat4, Rigid3},
 };
 
 pub struct SolidRenderCommand {

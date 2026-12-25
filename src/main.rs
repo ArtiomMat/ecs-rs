@@ -63,7 +63,7 @@ impl BasicParser for StringParser {
 
 pub struct FuckmanGame {
     gpu: GpuDevice,
-    // camera: Camera,
+    camera: Camera,
     window: Arc<Window>,
 }
 
@@ -121,7 +121,7 @@ impl ave::game::Game for FuckmanGame {
         Ok(Self {
             gpu,
             window,
-            // camera,
+            camera,
         })
     }
 
@@ -131,10 +131,10 @@ impl ave::game::Game for FuckmanGame {
             ave::game::EngineEvent::Resize(size) => self.gpu.resize(size),
             ave::game::EngineEvent::Draw => {
                 if let Some(frame) = self.gpu.begin_frame().expect("Failed to begin frame") {
-                    // self.camera.render(&frame, true, |r| {
-                    //     r.persist_lights();
-                    // });
-                    // self.camera.render(&frame, false, |r| {});
+                    self.camera.render(&frame, true, |r| {
+                        r.persist_lights();
+                    });
+                    self.camera.render(&frame, false, |r| {});
                     frame.end();
                 };
 
