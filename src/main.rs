@@ -94,9 +94,9 @@ impl ave::game::Game for FuckmanGame {
 
 
         let v = asset.get();
-        log::info!("Asset before waiting: {:?}", v);
+        // log::info!("Asset before waiting: {:?}", v);
         let v = cube_asset.wait();
-        log::info!("Asset after waiting: {:?}", v);
+        // log::info!("Asset after waiting: {:?}", v);
 
         let object = Object::new(&gpu, cube_asset);
 

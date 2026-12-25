@@ -7,6 +7,7 @@ struct Vertex {
 
 @vertex
 fn vs_main(in: Vertex) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(in.position.xy * 0.5, in.position.z * 0.25 + 0.5, 1.0);
     return vec4<f32>(in.position, 1.0);
 }
 

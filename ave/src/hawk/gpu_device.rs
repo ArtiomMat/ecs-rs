@@ -76,6 +76,7 @@ impl GpuDevice {
             Arc::new(move |e| {
                 log::error!("Uncaptured WebGPU error: {}", e);
                 *last_error.lock().unwrap() = Some(e.into());
+                debug_assert!(false);
             })
         });
 

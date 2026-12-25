@@ -39,6 +39,7 @@ where
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         let attrib = winit::window::Window::default_attributes()
             .with_resizable(true)
+            .with_title(G::TITLE)
             .with_inner_size(LogicalSize::new(300, 300));
 
         match event_loop.create_window(attrib) {

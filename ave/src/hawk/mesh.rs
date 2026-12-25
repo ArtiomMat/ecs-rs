@@ -137,7 +137,7 @@ impl amn::BasicParser for MeshParser {
                     .map(|accessor| accessor.count())
                     .ok_or(amn::ParseError::InvalidFormat("No poisitions".into()))?
                     as u64,
-                usage: wgpu::BufferUsages::VERTEX,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
         );
@@ -184,7 +184,7 @@ impl amn::BasicParser for MeshParser {
             &agpu::ArrayDescriptor {
                 label: None,
                 len: indices.len() as u64,
-                usage: wgpu::BufferUsages::INDEX,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
         );

@@ -3,7 +3,6 @@ use std::sync;
 use crate::{
     amn::Asset,
     hawk::{GpuDevice, Mesh, camera_shared::CameraShared},
-    mem::GenBit,
     mlab::{self, Rigid3},
 };
 

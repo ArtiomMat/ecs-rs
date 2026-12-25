@@ -41,7 +41,6 @@ impl Camera {
 
     fn render_to_pass(&self, pass: &mut wgpu::RenderPass) {
         pass.set_pipeline(&self.shared.solid_pipeline);
-        // pass.set_bind_group(0, );
         for solid in self.render_commands.solids.iter() {
             let Ok(mesh) = solid.mesh.get() else {
                 continue;
