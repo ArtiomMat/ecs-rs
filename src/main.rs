@@ -94,12 +94,12 @@ impl ave::game::Game for FuckmanGame {
         let asset = loader.load_sync::<String>(".gitignore");
         let asset = loader.load::<String>(".gitignore");
 
-        let cube_asset = loader.load_sync::<Mesh>("data/cube.glb");
+        let cube_asset = loader.load::<Mesh>("data/her.glb");
 
         let v = asset.get();
         // log::info!("Asset before waiting: {:?}", v);
-        let v = cube_asset.wait();
-        log::info!("Asset after waiting: {:?}", v);
+        // let v = cube_asset.wait();
+        // log::info!("Asset after waiting: {:?}", v);
 
         let mut object = Object::new(&gpu, cube_asset);
 
