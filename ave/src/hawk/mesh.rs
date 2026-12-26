@@ -1,7 +1,10 @@
 use std::sync;
 
+use bytemuck::Zeroable;
+
 use crate::{
     amn,
+    core::static_assert,
     hawk::{GpuDevice, agpu, camera::camera_shared::CameraShared},
     mem::GenBit,
     mlab::{Vec2, Vec3, Vec4},
@@ -15,7 +18,13 @@ pub struct MeshUniform {
     roughness: f32,
     ior: f32,
     flags: u32,
+    _pad0: [u8; agpu::MIN_UNIFORM_BUFFER_OFFSET_ALIGNMENT as usize - 32],
 }
+static_assert!(
+    std::mem::size_of::<MeshUniform>()
+        .is_multiple_of(agpu::MIN_UNIFORM_BUFFER_OFFSET_ALIGNMENT as usize),
+    "Size of a uniform must be aligned to uniform buffer"
+);
 
 #[repr(C)]
 #[derive(Debug, bytemuck::Pod, bytemuck::Zeroable, Clone, Copy)]
@@ -39,6 +48,7 @@ impl Vertex {
 
 #[derive(Debug)]
 pub struct Mesh {
+    pub(super) bind_group: wgpu::BindGroup,
     pub(super) vertex_array: agpu::Array<Vertex>,
     pub(super) index_array: agpu::Array<u32>,
     pub(super) uniform_genbit: GenBit,
@@ -198,11 +208,38 @@ impl amn::BasicParser for MeshParser {
             bitset.grow(new_len);
             self.camera_shared
                 .mesh_uniforms
-                .extend(&self.device, new_len);
+                .resize(&self.device, new_len);
             bitset.acquire().unwrap()
         });
 
+        self.camera_shared.mesh_uniforms.write(
+            &self.queue,
+            uniform_genbit.index() as wgpu::BufferAddress,
+            &MeshUniform {
+                albedo: Vec4::new(1.0, 0.0, 1.0, 1.0),
+                metallic: 1.0,
+                roughness: 1.0,
+                ior: 1.55,
+                flags: 0,
+                _pad0: Zeroable::zeroed(),
+            },
+        );
+
+        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.camera_shared.mesh_bind_group_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(
+                    self.camera_shared
+                        .mesh_uniforms
+                        .buffer_binding(uniform_genbit.index() as wgpu::BufferAddress),
+                ),
+            }],
+        });
+
         Ok(Mesh {
+            bind_group,
             vertex_array: vertex_array,
             index_array: index_array,
             camera_shared: sync::Arc::downgrade(&self.camera_shared),

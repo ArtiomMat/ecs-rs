@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use bytemuck::{Pod, bytes_of, checked::cast_slice};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Array<T> {
     _marker: PhantomData<T>,
     buf: wgpu::Buffer,

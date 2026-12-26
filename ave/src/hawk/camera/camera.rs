@@ -3,20 +3,22 @@ use std::sync::Arc;
 use crate::{
     amn::Asset,
     hawk::{
-        Frame, GpuDevice, Mesh, Object, camera::render_command_writer::RenderCommandWriter,
+        Frame, GpuDevice, Mesh, camera::render_command_writer::RenderCommandWriter,
         camera_shared::CameraShared,
     },
     mlab::{self, Mat4, Rigid3},
 };
 
-pub struct SolidRenderCommand {
+pub struct ObjectRenderCommand {
     pub(super) mesh: Asset<Mesh>,
     pub(super) transform: Rigid3,
+    pub(super) bind_group: wgpu::BindGroup,
+    pub(super) uniform_dynamic_offset: u32,
 }
 
 #[derive(Default)]
 pub struct RenderCommands {
-    pub(super) solids: Vec<SolidRenderCommand>,
+    pub(super) objects: Vec<ObjectRenderCommand>,
 }
 
 pub struct Camera {
@@ -33,7 +35,7 @@ impl Camera {
     pub fn new(gpu: &GpuDevice) -> Self {
         Self {
             render_commands: Default::default(),
-            shared: gpu.camera_shared(),
+            shared: gpu.camera_shared().clone(),
             transform: Rigid3::IDENTITY,
             view_matrix: mlab::perspective_matrix(100.0, 1.0, 0.001, 1000.0),
         }
@@ -41,10 +43,23 @@ impl Camera {
 
     fn render_to_pass(&self, pass: &mut wgpu::RenderPass) {
         pass.set_pipeline(&self.shared.solid_pipeline);
-        for solid in self.render_commands.solids.iter() {
-            let Ok(mesh) = solid.mesh.get() else {
+
+        for object in self.render_commands.objects.iter() {
+            let Ok(mesh) = object.mesh.get() else {
                 continue;
             };
+
+            pass.set_bind_group(0, &object.bind_group, &[object.uniform_dynamic_offset]);
+            pass.set_bind_group(
+                1,
+                &mesh.bind_group,
+                &[self
+                    .shared
+                    .mesh_uniforms
+                    .byte_offset_in_array(mesh.uniform_genbit.index() as wgpu::BufferAddress)
+                    as u32],
+            );
+
             pass.set_vertex_buffer(0, mesh.vertex_array.buffer().slice(..));
             pass.set_index_buffer(
                 mesh.index_array.buffer().slice(..),
@@ -100,7 +115,7 @@ impl Camera {
 
             self.render_to_pass(&mut pass);
 
-            self.render_commands.solids.clear();
+            self.render_commands.objects.clear();
             if !keep_lights {
                 // TODO: self.render_commands.lights.clear()
             }

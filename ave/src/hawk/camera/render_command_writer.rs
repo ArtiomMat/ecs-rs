@@ -1,4 +1,11 @@
-use crate::hawk::{GpuDevice, Object, camera::camera::RenderCommands};
+use std::ops::Div;
+
+use bytemuck::Zeroable;
+
+use crate::{
+    hawk::{GpuDevice, Object, camera::camera::RenderCommands, object::ObjectUniform},
+    mlab::Mat4,
+};
 
 /// Actually all it does is it writes commands, actual rendering happens
 /// when the camera object reads the deferred commands and executes the render
@@ -19,11 +26,26 @@ impl<'gpu, 'camera> RenderCommandWriter<'gpu, 'camera> {
     }
 
     pub fn object(&mut self, object: &Object) {
+        self.gpu.camera_shared().object_uniforms.write(
+            &self.gpu.queue,
+            object.uniform_genbit.index() as wgpu::BufferAddress,
+            &ObjectUniform {
+                mvp: object.transform.into(),
+                _pad0: Zeroable::zeroed(),
+            },
+        );
+
         self.commands
-            .solids
-            .push(super::camera::SolidRenderCommand {
+            .objects
+            .push(super::camera::ObjectRenderCommand {
                 mesh: object.mesh.clone(),
                 transform: object.transform,
+                bind_group: object.bind_group.clone(),
+                uniform_dynamic_offset: self
+                    .gpu
+                    .camera_shared()
+                    .object_uniforms
+                    .byte_offset_in_array(object.uniform_genbit.index() as wgpu::BufferAddress),
             });
     }
 

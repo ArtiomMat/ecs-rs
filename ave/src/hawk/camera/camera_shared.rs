@@ -1,6 +1,5 @@
 use std::num::NonZero;
 
-
 use crate::{
     hawk::{
         GpuDevice, agpu,
@@ -80,58 +79,58 @@ impl CameraShared {
                                 },
                                 count: None,
                             },
-                            // Color texture. (RGB)
-                            wgpu::BindGroupLayoutEntry {
-                                binding: 1,
-                                visibility: wgpu::ShaderStages::FRAGMENT,
-                                ty: wgpu::BindingType::Texture {
-                                    sample_type: wgpu::TextureSampleType::Float {
-                                        filterable: true,
-                                    },
-                                    view_dimension: wgpu::TextureViewDimension::D2,
-                                    multisampled: false,
-                                },
-                                count: None,
-                            },
-                            // Normal. (RGB)
-                            wgpu::BindGroupLayoutEntry {
-                                binding: 2,
-                                visibility: wgpu::ShaderStages::FRAGMENT,
-                                ty: wgpu::BindingType::Texture {
-                                    sample_type: wgpu::TextureSampleType::Float {
-                                        filterable: true,
-                                    },
-                                    view_dimension: wgpu::TextureViewDimension::D2,
-                                    multisampled: false,
-                                },
-                                count: None,
-                            },
-                            // Metallic, Roughness, IOR. (RGB)
-                            wgpu::BindGroupLayoutEntry {
-                                binding: 3,
-                                visibility: wgpu::ShaderStages::FRAGMENT,
-                                ty: wgpu::BindingType::Texture {
-                                    sample_type: wgpu::TextureSampleType::Float {
-                                        filterable: true,
-                                    },
-                                    view_dimension: wgpu::TextureViewDimension::D2,
-                                    multisampled: false,
-                                },
-                                count: None,
-                            },
-                            // Emissive (RGB HDR).
-                            wgpu::BindGroupLayoutEntry {
-                                binding: 4,
-                                visibility: wgpu::ShaderStages::FRAGMENT,
-                                ty: wgpu::BindingType::Texture {
-                                    sample_type: wgpu::TextureSampleType::Float {
-                                        filterable: true,
-                                    },
-                                    view_dimension: wgpu::TextureViewDimension::D2,
-                                    multisampled: false,
-                                },
-                                count: None,
-                            },
+                            // // Color texture. (RGB)
+                            // wgpu::BindGroupLayoutEntry {
+                            //     binding: 1,
+                            //     visibility: wgpu::ShaderStages::FRAGMENT,
+                            //     ty: wgpu::BindingType::Texture {
+                            //         sample_type: wgpu::TextureSampleType::Float {
+                            //             filterable: true,
+                            //         },
+                            //         view_dimension: wgpu::TextureViewDimension::D2,
+                            //         multisampled: false,
+                            //     },
+                            //     count: None,
+                            // },
+                            // // Normal. (RGB)
+                            // wgpu::BindGroupLayoutEntry {
+                            //     binding: 2,
+                            //     visibility: wgpu::ShaderStages::FRAGMENT,
+                            //     ty: wgpu::BindingType::Texture {
+                            //         sample_type: wgpu::TextureSampleType::Float {
+                            //             filterable: true,
+                            //         },
+                            //         view_dimension: wgpu::TextureViewDimension::D2,
+                            //         multisampled: false,
+                            //     },
+                            //     count: None,
+                            // },
+                            // // Metallic, Roughness, IOR. (RGB)
+                            // wgpu::BindGroupLayoutEntry {
+                            //     binding: 3,
+                            //     visibility: wgpu::ShaderStages::FRAGMENT,
+                            //     ty: wgpu::BindingType::Texture {
+                            //         sample_type: wgpu::TextureSampleType::Float {
+                            //             filterable: true,
+                            //         },
+                            //         view_dimension: wgpu::TextureViewDimension::D2,
+                            //         multisampled: false,
+                            //     },
+                            //     count: None,
+                            // },
+                            // // Emissive (RGB HDR).
+                            // wgpu::BindGroupLayoutEntry {
+                            //     binding: 4,
+                            //     visibility: wgpu::ShaderStages::FRAGMENT,
+                            //     ty: wgpu::BindingType::Texture {
+                            //         sample_type: wgpu::TextureSampleType::Float {
+                            //             filterable: true,
+                            //         },
+                            //         view_dimension: wgpu::TextureViewDimension::D2,
+                            //         multisampled: false,
+                            //     },
+                            //     count: None,
+                            // },
                         ],
                     });
 
@@ -140,8 +139,8 @@ impl CameraShared {
                 .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("Solid"),
                     bind_group_layouts: &[
-                        // Some(&mesh_bind_group_layout),
-                        // Some(&object_bind_group_layout),
+                        Some(&object_bind_group_layout),
+                        Some(&mesh_bind_group_layout),
                     ],
                     immediate_size: 0,
                 });

@@ -17,17 +17,17 @@ unsafe impl<T> Send for SyncUnsafeCell<T> where T: Send {}
 
 impl<T> SyncUnsafeCell<T> {
     /// Note: Removed `const` because `loom` doesn't have it
-    pub(crate) fn new(v: T) -> Self {
+    pub fn new(v: T) -> Self {
         Self(UnsafeCell::new(v))
     }
 
     #[inline(always)]
-    pub(crate) fn with<R>(&self, f: impl FnOnce(*const T) -> R) -> R {
+    pub fn with<R>(&self, f: impl FnOnce(*const T) -> R) -> R {
         self.0.with(f)
     }
 
     #[inline(always)]
-    pub(crate) fn with_mut<R>(&self, f: impl FnOnce(*mut T) -> R) -> R {
+    pub fn with_mut<R>(&self, f: impl FnOnce(*mut T) -> R) -> R {
         self.0.with_mut(f)
     }
 }

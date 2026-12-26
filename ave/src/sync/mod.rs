@@ -50,7 +50,7 @@ mod once_lock;
 /// It calls `f()` with [`loom::model`] or [`shuttle::check_random`].
 ///
 /// `_iterations` is ignored unless we use [`shuttle`].
-fn model(_iterations: usize, f: impl Fn() + Sync + Send + 'static) {
+pub fn model(_iterations: usize, f: impl Fn() + Sync + Send + 'static) {
     #[cfg(feature = "loom")]
     loom::model(f);
     #[cfg(feature = "shuttle")]

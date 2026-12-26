@@ -32,9 +32,9 @@ where
     /// The length(`len`) is how many blocks are valid(Only `blocks[0..len]` are valid).
     /// Capacity and block-count can be derived directly from it.
     ///
-    /// The reserved length(`res`) is the next value for length.
-    /// A value that differs from the length indicates that another thread is
-    /// currently validating indices.
+    /// The reserved length(`res`) is the value for length we are still cooking.
+    /// If its value differs from length, it indicates that another thread is
+    /// currently initializing indices.
     /// In theory another thread can bump it and carefully initialize more
     /// indices but this is very bug-prone so we don't actually do it.
     len_with_res: AtomicU32x2,
@@ -108,7 +108,9 @@ where
     }
 
     pub fn new() -> Self {
-        const { assert!(std::mem::size_of::<T>() > 0, "T must be sized"); }
+        const {
+            assert!(std::mem::size_of::<T>() > 0, "T must be sized");
+        }
 
         Self {
             _marker: PhantomData,
@@ -277,7 +279,11 @@ impl<T> Index<usize> for ConcurrentVec<T> {
 mod tests {
     use super::*;
     use crate::sync::{
-        self, Arc, RwLock, atomic::{AtomicUsize, Ordering::{Relaxed, Release}},
+        self, Arc, RwLock,
+        atomic::{
+            AtomicUsize,
+            Ordering::{Relaxed, Release},
+        },
     };
 
     #[test]
@@ -342,7 +348,7 @@ mod tests {
 
     #[test]
     fn multi_thread_extend_sanity() {
-        crate::sync::model(16, || {
+        sync::model(16, || {
             // TODO: Weak test
             let vec = Arc::new(ConcurrentVec::<sync::SyncUnsafeCell<i32>>::new_extended(
                 3,
@@ -364,14 +370,70 @@ mod tests {
             }
 
             for w in writers {
-                _ = w.join();
+                _ = w.join().unwrap();
             }
+        });
+    }
+
+    /// Threads that try to resize must succeed eventually if they run in a
+    /// loop.
+    /// Because even if one loses another one won and updated length, and eventually
+    /// every thread should get the no-op `Ok(len)` result, because resizing to
+    /// the same length is a no-op.
+    #[test]
+    fn multi_thread_resize_loop_succeeds_always() {
+        sync::model(16, || {
+            let vec = Arc::new(ConcurrentVec::<sync::SyncUnsafeCell<i32>>::new_extended(
+                3,
+                || sync::SyncUnsafeCell::new(0),
+            ));
+
+            let resizers: Vec<_> = [1, 1]
+                .iter()
+                .map(|&i| {
+                    let vec = vec.clone();
+                    sync::thread::spawn(move || {
+                        let mut last = None;
+                        for _ in 0..8 {
+                            match vec.resize_with(8, || sync::SyncUnsafeCell::new(i)) {
+                                Ok(8) => return,
+                                other => last = Some(other),
+                            }
+                            sync::thread::yield_now();
+                        }
+                        panic!("couldn't resize in a loop, last result: {last:?}");
+                    })
+                })
+                .collect();
+
+            let read = |i| vec.get(i).map(|c| c.with(|p| unsafe { *p }));
+
+            // Read potentially mid-resize so optional
+            if let Some(v) = read(5) {
+                assert!(v == 1 || v == 2, "Saw unexpected value {v}");
+            }
+
+            for w in resizers {
+                w.join().unwrap();
+            }
+
+            assert_eq!(vec.len(), 8);
+            for i in 0..3 {
+                assert_eq!(read(i), Some(0), "Original element {i} changed");
+            }
+
+            let winner = read(3).expect("Index 3 missing");
+            assert!(winner == 1 || winner == 2);
+            for i in 4..8 {
+                assert_eq!(read(i), Some(winner), "Mixed writers at {i}");
+            }
+            assert!(vec.get(8).is_none());
         });
     }
 
     #[test]
     fn single_thread_extend_many_times() {
-        crate::sync::model(16, || {
+        sync::model(16, || {
             let vec = ConcurrentVec::<RwLock<String>>::new();
             let mut i = 0;
             vec.resize_with(53, || {
@@ -433,7 +495,7 @@ mod tests {
 
     #[test]
     fn single_thread_drops() {
-        crate::sync::model(16, || {
+        sync::model(16, || {
             let vec = ConcurrentVec::<CountDrops>::new();
 
             // We set a few of the items to point to counter1.

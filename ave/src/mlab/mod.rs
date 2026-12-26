@@ -35,6 +35,13 @@ impl Rigid3 {
     }
 }
 
+impl From<Rigid3> for Mat4 {
+    fn from(value: Rigid3) -> Self {
+        Affine3::from_scale_rotation_translation(value.scale, value.rotation, value.translation)
+            .into()
+    }
+}
+
 pub fn perspective_matrix(fov: f32, a: f32, far: f32, near: f32) -> Mat4 {
     glam::camera::rh::proj::directx::perspective(fov, a, near, far)
 }

@@ -1,7 +1,7 @@
-use std::{io::BufRead, sync::Arc};
+use std::{io::BufRead, sync::Arc, time::Instant};
 
 use ave::{
-    amn::{self, BasicParser, FsStreamer, Loader, ParseError}, ecs::{self, LastEvent}, hawk::{self, Camera, GpuDevice, Mesh, Object, mesh::MeshParser}, video::{self, Window},
+    amn::{self, BasicParser, FsStreamer, Loader, ParseError}, ecs::{self, LastEvent, system_params::Events}, hawk::{self, Camera, GpuDevice, Mesh, Object, mesh::MeshParser}, mlab::Vec3, video::{self, Window},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -38,8 +38,11 @@ fn check_enemy_and_player(
 
 fn fucker(
     event: LastEvent<u32>,
+    events: ecs::Events<u32>,
     camera: &mut Camera2,) {
     log::info!("fucker() Called with {}", *event);
+
+    log::info!("fucker() all events {:?}", events.collect::<Vec<&u32>>());
 }
 
 fn fucker2(
@@ -67,6 +70,7 @@ pub struct FuckmanGame {
     camera: Camera,
     window: Arc<Window>,
     object: Object,
+    start: Instant,
 }
 
 impl ave::game::Game for FuckmanGame {
@@ -92,13 +96,12 @@ impl ave::game::Game for FuckmanGame {
 
         let cube_asset = loader.load_sync::<Mesh>("data/cube.glb");
 
-
         let v = asset.get();
         // log::info!("Asset before waiting: {:?}", v);
         let v = cube_asset.wait();
-        // log::info!("Asset after waiting: {:?}", v);
+        log::info!("Asset after waiting: {:?}", v);
 
-        let object = Object::new(&gpu, cube_asset);
+        let mut object = Object::new(&gpu, cube_asset);
 
         let mut world = ecs::World::new();
         let e = world.spawn();
@@ -132,6 +135,7 @@ impl ave::game::Game for FuckmanGame {
             window,
             camera,
             object,
+            start: Instant::now(),
         })
     }
 
@@ -140,6 +144,8 @@ impl ave::game::Game for FuckmanGame {
             ave::game::EngineEvent::Quit => {}
             ave::game::EngineEvent::Resize(size) => self.gpu.resize(size),
             ave::game::EngineEvent::Draw => {
+                let t = self.start.elapsed().as_secs_f32().cos();
+                self.object.transform.scale = Vec3::splat(t);
                 if let Some(frame) = self.gpu.begin_frame().expect("Failed to begin frame") {
                     self.camera.render(&frame, true, |r| {
                         r.object(&self.object);

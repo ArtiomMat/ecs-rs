@@ -1,12 +1,14 @@
-use std::{ops::Range, ops::RangeBounds};
+use std::{num::NonZero, sync::Mutex};
 
 use bytemuck::Pod;
-use wgpu::BufferAddress;
 
-use crate::{hawk::agpu::ArrayDescriptor, sync::{
-    Mutex,
-    atomic::{AtomicUsize, Ordering},
-}};
+use crate::{
+    hawk::agpu::{Array, ArrayDescriptor},
+    sync::{
+        ConcurrentVec,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 use crate::hawk::agpu;
 
@@ -18,7 +20,10 @@ use crate::hawk::agpu;
 pub struct StableArray<T, const CHUNK_LEN: u64 = 16> {
     usage: wgpu::BufferUsages,
     len: AtomicUsize,
-    chunks: Mutex<Vec<agpu::Array<T>>>,
+    chunks: ConcurrentVec<agpu::Array<T>>,
+    // TODO: ConcurrentVec eventually works without
+    /// Used to lock during resize to guarantee no other thread can do it.
+    resize_mutex: Mutex<()>,
 }
 
 impl<T, const CHUNK_LEN: u64> StableArray<T, CHUNK_LEN>
@@ -33,18 +38,14 @@ where
         self.len.load(Ordering::Acquire)
     }
 
-    fn with_array_at<R>(
-        &self,
-        offset: wgpu::BufferAddress,
-        f: impl FnOnce(&agpu::Array<T>) -> R,
-    ) -> R {
-        f(&self.chunks.lock().unwrap()[(offset / CHUNK_LEN) as usize])
+    fn array_at(&self, offset: wgpu::BufferAddress) -> &Array<T> {
+        &self.chunks[(offset / CHUNK_LEN) as usize]
     }
 
     /// Only `len` and `usage` are used.
     pub fn create(device: &wgpu::Device, desc: &ArrayDescriptor<wgpu::Label<'_>>) -> Self {
         let arr = Self::new(desc.usage);
-        arr.extend(device, desc.len as usize);
+        arr.resize(device, desc.len as usize);
         arr
     }
 
@@ -52,40 +53,54 @@ where
         index % CHUNK_LEN
     }
 
+    /// Returns the offset in bytes of the element in `index` in its respective
+    /// chunk.
+    ///
+    /// Used for dynamic offsets.
+    pub fn byte_offset_in_array(&self, index: wgpu::BufferAddress) -> u32 {
+        (self.index_in_array(index) * std::mem::size_of::<T>() as wgpu::BufferAddress) as u32
+    }
+
     pub fn new(usage: wgpu::BufferUsages) -> Self {
         Self {
-            chunks: Mutex::new(Vec::new()),
+            chunks: ConcurrentVec::new(),
             usage,
             len: AtomicUsize::new(0),
+            resize_mutex: Mutex::new(()),
         }
     }
 
     pub fn write(&self, queue: &wgpu::Queue, index: wgpu::BufferAddress, data: &T) {
-        self.with_array_at(index, |a| a.write(queue, self.index_in_array(index), data));
+        let a = self.array_at(index);
+        a.write(queue, self.index_in_array(index), data);
+    }
+
+    pub fn buffer_binding<'a>(&'a self, index: wgpu::BufferAddress) -> wgpu::BufferBinding<'a> {
+        let a = self.array_at(index);
+        wgpu::BufferBinding {
+            buffer: a.buffer(),
+            offset: self.index_in_array(index) * std::mem::size_of::<T>() as wgpu::BufferAddress,
+            size: NonZero::new(std::mem::size_of::<T>() as wgpu::BufferAddress),
+        }
     }
 
     /// A smaller size is a no-op.
-    pub fn extend(&self, device: &wgpu::Device, len: usize) {
-        let mut chunks = self.chunks.lock().unwrap();
-        let old_len = self.len();
-        let mut capacity = self.capacity();
-
-        while capacity < len {
-            let chunk = agpu::Array::create(
-                device,
-                &agpu::ArrayDescriptor {
-                    label: None,
-                    len: CHUNK_LEN,
-                    usage: self.usage,
-                    mapped_at_creation: false,
-                },
-            );
-            chunks.push(chunk);
-            capacity += CHUNK_LEN as usize;
-        }
-
-        self.len
-            .compare_exchange(old_len, len, Ordering::AcqRel, Ordering::Acquire)
+    pub fn resize(&self, device: &wgpu::Device, len: usize) {
+        let _resize_guard = self.resize_mutex.lock();
+        self.chunks
+            .resize_with(len.div_ceil(CHUNK_LEN as usize), || {
+                agpu::Array::create(
+                    device,
+                    &agpu::ArrayDescriptor {
+                        label: None,
+                        len: CHUNK_LEN,
+                        usage: self.usage,
+                        mapped_at_creation: false,
+                    },
+                )
+            })
             .expect("Locking chunks should have stopped anyone else");
+
+        self.len.fetch_max(len, Ordering::AcqRel);
     }
 }

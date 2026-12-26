@@ -156,12 +156,6 @@ impl BitSet {
     }
 }
 
-pub struct Bits<'a> {
-    set: &'a BitSet,
-    block: usize,
-    bit: usize,
-}
-
 #[derive(Clone, Copy)]
 pub enum Op {
     /// OR
@@ -172,18 +166,12 @@ pub enum Op {
     Intersection,
 }
 
-#[derive(Clone, Copy)]
-pub struct MultiBitsPart<'a> {
-    set: &'a BitSet,
-    op: Op,
-}
-
 /// A part can be either of:
 /// - A single operation + set reference, like `last_result AND x`.
 /// - A declaration of multiple singles, like `last_result AND (a NAND c OR d)`.
 ///
 /// Both are expressed a bit compactly to optimize for `SmallVec`.
-pub enum MultiBitsPart2<'a> {
+pub enum MultiBitsPart<'a> {
     /// The basic next instruction
     Single { op: Op, set: &'a BitSet },
     /// A compound part is made of multiple parts that first need to be
@@ -205,13 +193,11 @@ pub enum MultiBitsPart2<'a> {
 /// - If sets of different sizes are pushed the biggest length is
 /// chosen, smaller sets will be *virtually* padded with 0.
 pub struct MultiBits<'a> {
-    parts: SmallVec<[MultiBitsPart2<'a>; 8]>,
+    parts: SmallVec<[MultiBitsPart<'a>; 8]>,
     /// Bit index shared for all bitsets
     bit_index: usize,
     /// The value of the current block cached after operations
     current_block: Block,
-    /// The current compound block
-    compound_block: Block,
     /// The maximum capacity from all the sets
     max_capacity: usize,
 }
@@ -222,7 +208,6 @@ impl<'a> MultiBits<'a> {
             parts: SmallVec::new(),
             bit_index: 0,
             current_block: 0,
-            compound_block: 0,
             max_capacity: 0,
         }
     }
@@ -251,10 +236,10 @@ impl<'a> MultiBits<'a> {
         bits
     }
 
-    fn push_part(&mut self, part: MultiBitsPart2<'a>) {
+    fn push_part(&mut self, part: MultiBitsPart<'a>) {
         let set_capacity = match &part {
-            MultiBitsPart2::Single { set, .. } => set.capacity(),
-            MultiBitsPart2::Compound { first, .. } => first.capacity(),
+            MultiBitsPart::Single { set, .. } => set.capacity(),
+            MultiBitsPart::Compound { first, .. } => first.capacity(),
         };
         if self.max_capacity < set_capacity {
             self.max_capacity = set_capacity;
@@ -264,11 +249,11 @@ impl<'a> MultiBits<'a> {
 
     /// If this is the first then `op` happens on a virtual all-ones set.
     pub fn push(&mut self, set: &'a BitSet, op: Op) {
-        self.push_part(MultiBitsPart2::Single { set, op });
+        self.push_part(MultiBitsPart::Single { set, op });
     }
 
     pub fn push_compound(&mut self, op: Op, first: &'a BitSet, rest: &[(Op, &'a BitSet)]) {
-        self.push_part(MultiBitsPart2::Compound {
+        self.push_part(MultiBitsPart::Compound {
             first,
             op,
             rest_count: rest.len().try_into().expect("Why would you need >255 rest???"),
@@ -287,7 +272,7 @@ impl<'a> MultiBits<'a> {
 
         for part in self.parts.iter() {
             match part {
-                MultiBitsPart2::Single { set, op } => {
+                MultiBitsPart::Single { set, op } => {
                     // If the block doesn't exist in this set we default to 0, we assume all bits outside capacity are 0.
                     let part_block = set.blocks.get(block_index).cloned().unwrap_or(0);
 
@@ -297,7 +282,7 @@ impl<'a> MultiBits<'a> {
                         Op::Intersection => self.current_block &= part_block,
                     }
                 },
-                MultiBitsPart2::Compound {
+                MultiBitsPart::Compound {
                     op,
                     first: first_set,
                     rest_count,

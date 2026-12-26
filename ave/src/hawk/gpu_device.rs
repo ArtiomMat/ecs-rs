@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 // use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 use crate::{
-    hawk::{Frame, camera_shared::CameraShared}, video::window::WgpuSurfaceCompatible,
+    hawk::{Frame, agpu, camera_shared::CameraShared}, video::window::WgpuSurfaceCompatible,
 };
 
 #[derive(thiserror::Error, Debug)]
@@ -64,7 +64,14 @@ impl GpuDevice {
                 label: None,
                 required_features: wgpu::Features::empty(),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
-                required_limits: wgpu::Limits::defaults(),
+                required_limits: wgpu::Limits {
+                    max_bind_groups: agpu::MAX_BIND_GROUPS,
+                    max_bindings_per_bind_group: agpu::MAX_BINDINGS_PER_BIND_GROUP,
+                    max_texture_dimension_2d: agpu::MAX_TEXTURE_DIMENSION_2D,
+                    min_uniform_buffer_offset_alignment:
+                        agpu::MIN_UNIFORM_BUFFER_OFFSET_ALIGNMENT,
+                    ..Default::default()
+                },
                 memory_hints: Default::default(),
                 trace: wgpu::Trace::Off,
                 default_queue: wgpu::wgt::QueueDescriptor { label: None },
@@ -181,7 +188,10 @@ impl GpuDevice {
         self.needs_reconfigure = true;
     }
 
-    pub(super) fn with_validation_scope<R>(&self, f: impl FnOnce(&GpuDevice) -> R) -> Result<R, Error> {
+    pub(super) fn with_validation_scope<R>(
+        &self,
+        f: impl FnOnce(&GpuDevice) -> R,
+    ) -> Result<R, Error> {
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
 
         let r = f(self);
@@ -192,7 +202,8 @@ impl GpuDevice {
         }
     }
 
-    pub(crate) fn camera_shared(&self) -> Arc<CameraShared> {
-        self.camera_shared.get_or_init(|| Arc::new(CameraShared::new(self))).clone()
+    pub(crate) fn camera_shared(&self) -> &Arc<CameraShared> {
+        self.camera_shared
+            .get_or_init(|| Arc::new(CameraShared::new(self)))
     }
 }

@@ -83,7 +83,7 @@ where
                 profiling::scope!("Redraw request");
 
                 // TODO: Remove, for now it emulates vsync
-                thread::sleep(Duration::from_millis(33));
+                thread::sleep(Duration::from_millis(1));
                 game.handle_engine_event(EngineEvent::Draw);
 
                 profiling::finish_frame!();

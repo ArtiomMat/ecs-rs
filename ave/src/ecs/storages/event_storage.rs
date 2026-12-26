@@ -1,20 +1,10 @@
 use std::any::{Any, TypeId};
 
-use crate::ecs::{
-    system::{System, context::SystemContext},
-    world::RanSystemResource,
-};
+use crate::ecs::system::{System, context::SystemContext};
 
 pub struct EventStroage<T> {
     events: Vec<T>,
     listeners: Vec<(TypeId, Box<dyn FnMut(SystemContext)>)>,
-
-    /// When we dispatch we need to construct one [`SystemContext`] per listener.
-    ///
-    /// Due to aliasing constraints we need to prefetch them(hence this `Vec`).
-    /// And due to allocation overhead the `Vec` persists here so that
-    /// after we warm up we have 0 allocations per dispatch.
-    ran_system_resources: Vec<RanSystemResource>,
 }
 
 pub trait AnyEventStorage: Any {
@@ -29,7 +19,6 @@ where
         Self {
             events: Vec::new(),
             listeners: Vec::new(),
-            ran_system_resources: Vec::new(),
         }
     }
 
@@ -74,7 +63,7 @@ where
 
     pub fn dispatch_last_event<'w>(&self) {}
 
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
+    pub fn iter(&self) -> std::slice::Iter<'_, T> {
         self.events.iter()
     }
 
