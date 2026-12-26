@@ -17,6 +17,13 @@ struct Vertex {
     @location(3) uv: vec2<f32>,
 }
 
+struct Fragment {
+    @builtin(position) position: vec4<f32>,
+    @location(0) normal: vec3<f32>,
+    @location(1) tangent: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+}
+
 @group(0) @binding(0)
 var<uniform> object_uniform: ObjectUniform;
 
@@ -24,13 +31,16 @@ var<uniform> object_uniform: ObjectUniform;
 var<uniform> mesh_uniform: MeshUniform;
 
 @vertex
-fn vs_main(in: Vertex) -> @builtin(position) vec4<f32> {
-    let x = object_uniform.mvp * vec4<f32>(in.position, 1.0);
-    return vec4<f32>(x.xyz, 1.0);
-    // return vec4<f32>(in.position.xy * 0.5, in.position.z * 0.25 + 0.5, 1.0);
+fn vs_main(in: Vertex) -> Fragment {
+    var out: Fragment;
+    out.position = object_uniform.mvp * vec4<f32>(in.position, 1.0);
+    out.normal = in.normal;
+    out.tangent = in.tangent;
+    out.uv = in.uv;
+    return out;
 }
 
 @fragment
-fn fs_main() -> @location(0) vec4<f32> {
+fn fs_main(in: Fragment) -> @location(0) vec4<f32> {
     return mesh_uniform.albedo;
 }

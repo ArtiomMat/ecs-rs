@@ -59,10 +59,10 @@ pub struct Mesh {
 impl Drop for Mesh {
     fn drop(&mut self) {
         let Some(shared) = self.camera_shared.upgrade() else {
-            return; // Nothing to do
+            return;
         };
         let Ok(mut bitset) = shared.mesh_uniforms_bitset.lock() else {
-            return; // Can't do our thing
+            return;
         };
         _ = bitset.release(self.uniform_genbit);
     }
@@ -219,7 +219,7 @@ impl amn::BasicParser for MeshParser {
                 albedo: Vec4::new(1.0, 0.0, 1.0, 1.0),
                 metallic: 1.0,
                 roughness: 1.0,
-                ior: 1.55,
+                ior: 1.5,
                 flags: 0,
                 _pad0: Zeroable::zeroed(),
             },

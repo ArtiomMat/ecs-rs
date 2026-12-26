@@ -41,8 +41,9 @@ where
 }
 
 /// SAFETY:
-/// A very subtle point is that `resize_with()` moves `T` between
-/// thread boundries when it calls the `create_item` closure.
+/// A very subtle point is that one thread can `resize_with()`, which **moves**
+/// `T` when initializing, then the owning thread may `drop()`, so we end up
+/// moving `T` between threads, this means it must be `Send`.
 unsafe impl<T> Sync for ConcurrentVec<T> where T: Sync + Send {}
 
 impl<T> Drop for ConcurrentVec<T> {

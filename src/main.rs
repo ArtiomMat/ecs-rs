@@ -1,7 +1,7 @@
 use std::{io::BufRead, sync::Arc, time::Instant};
 
 use ave::{
-    amn::{self, BasicParser, FsStreamer, Loader, ParseError}, ecs::{self, LastEvent, system_params::Events}, hawk::{self, Camera, GpuDevice, Mesh, Object, mesh::MeshParser}, mlab::Vec3, video::{self, Window},
+    amn::{self, BasicParser, FsStreamer, Loader, ParseError}, ecs::{self, LastEvent, system_params::Events}, hawk::{self, Camera, GpuDevice, Mesh, Object, mesh::MeshParser}, mlab::{EulerRot, Quat, Vec3}, video::{self, Window},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -145,7 +145,9 @@ impl ave::game::Game for FuckmanGame {
             ave::game::EngineEvent::Resize(size) => self.gpu.resize(size),
             ave::game::EngineEvent::Draw => {
                 let t = self.start.elapsed().as_secs_f32().cos();
-                self.object.transform.scale = Vec3::splat(t);
+                self.object.transform.translation = Vec3::new(0.0, 0.0, -5.0 + t);
+                self.object.transform.rotation = Quat::from_euler(EulerRot::XYZ, t, 0.0, t);
+
                 if let Some(frame) = self.gpu.begin_frame().expect("Failed to begin frame") {
                     self.camera.render(&frame, true, |r| {
                         r.object(&self.object);

@@ -6,6 +6,7 @@ use crate::ecs::{
     system_params::system_param::SystemParam,
 };
 
+/// An iterator over last tick's events written for `T`
 pub struct Events<'w, T>(std::slice::Iter<'w, T>);
 
 impl<'w, T> Iterator for Events<'w, T> where T: 'static {

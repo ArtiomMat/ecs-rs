@@ -3,7 +3,11 @@ use std::{ops::Div, sync};
 use bytemuck::Zeroable;
 
 use crate::{
-    amn::Asset, core::static_assert, hawk::{GpuDevice, Mesh, agpu, camera_shared::CameraShared}, mem::GenBit, mlab::{self, Rigid3},
+    amn::Asset,
+    core::static_assert,
+    hawk::{GpuDevice, Mesh, agpu, camera_shared::CameraShared},
+    mem::GenBit,
+    mlab::{self, Rigid3},
 };
 
 #[repr(C)]
@@ -24,7 +28,19 @@ pub struct Object {
     pub(super) bind_group: wgpu::BindGroup,
     pub(super) uniform_genbit: GenBit,
     /// To release wgpu resources on drop.
-    pub(super) camera_shared: sync::Weak<CameraShared>,
+    camera_shared: sync::Weak<CameraShared>,
+}
+
+impl Drop for Object {
+    fn drop(&mut self) {
+        let Some(shared) = self.camera_shared.upgrade() else {
+            return;
+        };
+        let Ok(mut bitset) = shared.object_uniforms_bitset.lock() else {
+            return;
+        };
+        _ = bitset.release(self.uniform_genbit);
+    }
 }
 
 impl Object {

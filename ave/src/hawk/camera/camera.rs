@@ -18,6 +18,9 @@ pub struct ObjectRenderCommand {
 
 #[derive(Default)]
 pub struct RenderCommands {
+    pub(super) transform: Rigid3,
+    pub(super) projection_mat: Mat4,
+    pub(super) vp: Mat4,
     pub(super) objects: Vec<ObjectRenderCommand>,
 }
 
@@ -26,18 +29,18 @@ pub struct Camera {
     /// the vectors inside keep growing and remain alive.
     render_commands: RenderCommands,
     shared: Arc<CameraShared>,
-    transform: Rigid3,
-    // pub fov: f32,
-    view_matrix: Mat4,
 }
 
 impl Camera {
     pub fn new(gpu: &GpuDevice) -> Self {
         Self {
-            render_commands: Default::default(),
+            render_commands: RenderCommands{
+                objects: Vec::new(),
+                transform: Rigid3::IDENTITY,
+                vp: Mat4::IDENTITY,
+                projection_mat: mlab::perspective_matrix(100.0f32.to_radians(), 1.0, 0.001, 1000.0),
+            },
             shared: gpu.camera_shared().clone(),
-            transform: Rigid3::IDENTITY,
-            view_matrix: mlab::perspective_matrix(100.0, 1.0, 0.001, 1000.0),
         }
     }
 
