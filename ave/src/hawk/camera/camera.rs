@@ -9,45 +9,92 @@ use crate::{
     mlab::{self, Mat4, Rigid3},
 };
 
-pub struct ObjectRenderCommand {
+/// Similar to `Object` itself but optimized for the draw call.
+pub struct ObjectCommand {
     pub(super) mesh: Asset<Mesh>,
-    pub(super) transform: Rigid3,
     pub(super) bind_group: wgpu::BindGroup,
     pub(super) uniform_dynamic_offset: u32,
 }
 
 #[derive(Default)]
-pub struct RenderCommands {
+pub struct RenderCommandsState {
+    /// Transform of the camera
     pub(super) transform: Rigid3,
-    pub(super) projection_mat: Mat4,
-    pub(super) vp: Mat4,
-    pub(super) objects: Vec<ObjectRenderCommand>,
+    /// Projection matrix
+    pub(super) p_mat: Mat4,
+    /// P x V result, updated in the command writer
+    pub(super) vp_mat: Mat4,
+    pub(super) objects_commands: Vec<ObjectCommand>,
 }
 
 pub struct Camera {
     /// Lives here so that over time the `Renderer` causes 0 alloctions as
     /// the vectors inside keep growing and remain alive.
-    render_commands: RenderCommands,
+    render_commands: RenderCommandsState,
+    depth_texture: wgpu::Texture,
+    depth_texture_view: wgpu::TextureView,
     shared: Arc<CameraShared>,
+    projection_ops: ProjectionOptions,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ProjectionOptions {
+    /// In readians
+    pub fov: f32,
+    pub near: f32,
+    pub far: f32,
 }
 
 impl Camera {
-    pub fn new(gpu: &GpuDevice) -> Self {
+    fn create_depth_texture(gpu: &GpuDevice, size: [u32; 2]) -> (wgpu::Texture, wgpu::TextureView) {
+        let depth_texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Depth"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // TODO: Turn into constant
+            format: wgpu::TextureFormat::Depth24Plus,
+            usage: wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[wgpu::TextureFormat::Depth24Plus],
+            texture_binding_view_dimension: None,
+        });
+        let depth_texture_view = depth_texture.create_view(&Default::default());
+        (depth_texture, depth_texture_view)
+    }
+
+    pub fn new(gpu: &GpuDevice, opts: ProjectionOptions) -> Self {
+        let (depth_texture, depth_texture_view) =
+            Self::create_depth_texture(gpu, [gpu.config.width, gpu.config.height]);
         Self {
-            render_commands: RenderCommands{
-                objects: Vec::new(),
+            render_commands: RenderCommandsState {
+                objects_commands: Vec::new(),
                 transform: Rigid3::IDENTITY,
-                vp: Mat4::IDENTITY,
-                projection_mat: mlab::perspective_matrix(100.0f32.to_radians(), 1.0, 0.001, 1000.0),
+                vp_mat: Mat4::IDENTITY,
+                p_mat: mlab::perspective_matrix(
+                    opts.fov,
+                    gpu.config.width as f32 / gpu.config.height as f32,
+                    opts.near,
+                    opts.far,
+                ),
             },
             shared: gpu.camera_shared().clone(),
+            depth_texture,
+            depth_texture_view,
+            projection_ops: opts,
         }
     }
 
     fn render_to_pass(&self, pass: &mut wgpu::RenderPass) {
         pass.set_pipeline(&self.shared.solid_pipeline);
 
-        for object in self.render_commands.objects.iter() {
+        for object in self.render_commands.objects_commands.iter() {
             let Ok(mesh) = object.mesh.get() else {
                 continue;
             };
@@ -70,6 +117,25 @@ impl Camera {
             );
             pass.draw_indexed(0..(mesh.index_array.len() as u32), 0, 0..1);
         }
+    }
+
+    pub fn resize(
+        &mut self,
+        gpu: &GpuDevice,
+        size: [u32; 2],
+        opts: impl Into<Option<ProjectionOptions>>,
+    ) {
+        let (depth_texture, depth_texture_view) = Self::create_depth_texture(gpu, size);
+        self.depth_texture = depth_texture;
+        self.depth_texture_view = depth_texture_view;
+
+        let opts = opts.into().unwrap_or(self.projection_ops);
+        self.render_commands.p_mat = mlab::perspective_matrix(
+            opts.fov,
+            gpu.config.width as f32 / gpu.config.height as f32,
+            opts.near,
+            opts.far,
+        );
     }
 
     /// Can be called multiple times, e.g. once for the world and once for view-models.
@@ -106,7 +172,14 @@ impl Camera {
                         store: wgpu::StoreOp::Store,
                     },
                 })],
-                depth_stencil_attachment: None,
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth_texture_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 multiview_mask: None,
@@ -118,7 +191,7 @@ impl Camera {
 
             self.render_to_pass(&mut pass);
 
-            self.render_commands.objects.clear();
+            self.render_commands.objects_commands.clear();
             if !keep_lights {
                 // TODO: self.render_commands.lights.clear()
             }

@@ -1,7 +1,7 @@
 use std::{io::BufRead, sync::Arc, time::Instant};
 
 use ave::{
-    amn::{self, BasicParser, FsStreamer, Loader, ParseError}, ecs::{self, LastEvent, system_params::Events}, hawk::{self, Camera, GpuDevice, Mesh, Object, mesh::MeshParser}, mlab::{EulerRot, Quat, Vec3}, video::{self, Window},
+    amn::{self, BasicParser, FsStreamer, Loader, ParseError}, ecs::{self, LastEvent, system_params::Events}, hawk::{self, Camera, GpuDevice, Mesh, Object, ProjectionOptions, mesh::MeshParser}, mlab::{EulerRot, Quat, Vec3}, video::{self, Window},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -36,18 +36,13 @@ fn check_enemy_and_player(
     }
 }
 
-fn fucker(
-    event: LastEvent<u32>,
-    events: ecs::Events<u32>,
-    camera: &mut Camera2,) {
+fn fucker(event: LastEvent<u32>, events: ecs::Events<u32>, camera: &mut Camera2) {
     log::info!("fucker() Called with {}", *event);
 
     log::info!("fucker() all events {:?}", events.collect::<Vec<&u32>>());
 }
 
-fn fucker2(
-    event: LastEvent<u32>,
-    camera: &mut Camera2,) {
+fn fucker2(event: LastEvent<u32>, camera: &mut Camera2) {
     log::info!("fucker2() Called with {}", *event);
 }
 
@@ -120,14 +115,22 @@ impl ave::game::Game for FuckmanGame {
 
         world.run_system(check_enemy_and_player).unwrap();
 
-        world.get_event_storage_mut::<u32>().push_event_listener(fucker);
-        world.get_event_storage_mut::<u32>().push_event_listener(fucker2);
+        world
+            .get_event_storage_mut::<u32>()
+            .push_event_listener(fucker);
+        world
+            .get_event_storage_mut::<u32>()
+            .push_event_listener(fucker2);
 
         world.push_event(0u32);
         world.push_event(1u32);
         world.push_event(2u32);
 
-        let camera = Camera::new(&gpu);
+        let camera = Camera::new(&gpu, ProjectionOptions{
+            fov: 75.0f32.to_radians(),
+            near: 0.001,
+            far: 1000.0,
+        });
 
         Ok(Self {
             loader,
@@ -142,11 +145,14 @@ impl ave::game::Game for FuckmanGame {
     fn handle_engine_event(&mut self, event: ave::game::EngineEvent) {
         match event {
             ave::game::EngineEvent::Quit => {}
-            ave::game::EngineEvent::Resize(size) => self.gpu.resize(size),
+            ave::game::EngineEvent::Resize(size) => {
+                self.gpu.resize(size);
+                self.camera.resize(&self.gpu, size, None);
+            }
             ave::game::EngineEvent::Draw => {
                 let t = self.start.elapsed().as_secs_f32().cos();
-                self.object.transform.translation = Vec3::new(0.0, 0.0, -5.0 + t);
-                self.object.transform.rotation = Quat::from_euler(EulerRot::XYZ, t, 0.0, t);
+                self.object.transform.translation = Vec3::new(0.0, 0.0, -5.0);
+                self.object.transform.rotation = Quat::from_euler(EulerRot::XYZ, 0.0, t, 0.0);
 
                 if let Some(frame) = self.gpu.begin_frame().expect("Failed to begin frame") {
                     self.camera.render(&frame, true, |r| {

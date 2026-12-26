@@ -42,5 +42,5 @@ fn vs_main(in: Vertex) -> Fragment {
 
 @fragment
 fn fs_main(in: Fragment) -> @location(0) vec4<f32> {
-    return mesh_uniform.albedo;
+    return vec4<f32>((in.normal + 1.0) / 2, 1.0);
 }

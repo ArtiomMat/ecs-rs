@@ -1,5 +1,7 @@
 use std::{io::BufRead};
 
+use crate::amn::SharedLoader;
+
 use super::{LoadingParser, ParseError};
 
 /// A simple variant of the parser trait if you don't care about recursive loading.
@@ -29,7 +31,7 @@ impl<T, M> LoadingParser<M> for T where T: BasicParser<M> {
     fn parse(
         &self,
         r: &mut dyn BufRead,
-        _loader: &crate::amn::SharedLoader,
+        _loader: &SharedLoader,
     ) -> Result<Self::Parsed, ParseError> {
         self.parse(r)
     }

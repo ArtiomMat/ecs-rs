@@ -7,7 +7,7 @@ pub use gpu_device::GpuDevice;
 pub use color::F32Color;
 pub use mesh::Mesh;
 pub use object::Object;
-pub use camera::camera::Camera;
+pub use camera::camera::{Camera, ProjectionOptions};
 
 use camera::camera_shared;
 
