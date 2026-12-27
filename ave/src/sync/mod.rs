@@ -14,21 +14,21 @@ compile_error!("Can't have cfg(ave_loom) and cfg(ave_shuttle) enabled in the sam
 #[cfg(feature = "loom")]
 pub use loom::{
     hint,
-    sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, mpsc},
+    sync::{Condvar, Mutex, MutexGuard, RwLock, mpsc},
     thread,
 };
 
 #[cfg(feature = "shuttle")]
 pub use shuttle::{
     hint,
-    sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, mpsc},
+    sync::{Condvar, Mutex, MutexGuard, RwLock, mpsc},
     thread,
 };
 
 #[cfg(not(any(feature = "loom", feature = "shuttle")))]
 pub use std::{
     hint,
-    sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, mpsc},
+    sync::{Condvar, Mutex, MutexGuard, RwLock, mpsc},
     thread,
 };
 
@@ -36,6 +36,7 @@ pub use concurrent_vec::ConcurrentVec;
 pub use once_lock::OnceLock;
 pub use sync_unsafe_cell::SyncUnsafeCell;
 pub use unsafe_cell::UnsafeCell;
+pub use arc_weak::{Arc, Weak};
 
 pub mod concurrent_vec;
 pub mod sync_unsafe_cell;
@@ -44,6 +45,7 @@ pub mod unsafe_cell;
 pub mod atomic;
 
 mod once_lock;
+mod arc_weak;
 
 /// Use this when you test any code that uses primitives from this module.
 ///
@@ -55,6 +57,6 @@ pub fn model(_iterations: usize, f: impl Fn() + Sync + Send + 'static) {
     loom::model(f);
     #[cfg(feature = "shuttle")]
     shuttle::check_random(f, _iterations);
-    #[cfg(not(feature = "loom"))]
+    #[cfg(not(any(feature = "loom", feature = "shuttle")))]
     f();
 }

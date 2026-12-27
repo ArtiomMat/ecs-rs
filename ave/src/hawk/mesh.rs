@@ -1,4 +1,4 @@
-use std::sync;
+use crate::sync;
 
 use bytemuck::Zeroable;
 use image::EncodableLayout;

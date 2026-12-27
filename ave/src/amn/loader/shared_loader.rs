@@ -1,8 +1,9 @@
 use std::{
     any::{Any, TypeId},
     collections::HashMap,
-    sync::{Arc, Mutex, atomic::AtomicBool, mpsc::Sender},
 };
+
+use crate::sync::{Arc, Mutex, atomic::AtomicBool, mpsc::Sender};
 
 use crate::amn::{
     Asset, Streamer, asset,

@@ -1,4 +1,4 @@
-use std::sync::{
+use crate::sync::{
     Arc,
     atomic::Ordering,
     mpsc::{Receiver, RecvError},

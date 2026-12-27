@@ -1,12 +1,7 @@
 use std::io;
 
-use std::sync::mpsc::channel;
-use std::sync::{
-    Arc,
-    atomic::Ordering::Release,
-};
-
-use std::thread;
+use crate::sync::mpsc::channel;
+use crate::sync::{Arc, atomic::Ordering::Release, thread};
 
 use crate::amn::LoadingParser;
 use crate::amn::{

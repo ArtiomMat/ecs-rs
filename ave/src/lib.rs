@@ -1,7 +1,9 @@
+#[cfg(not(feature = "loom"))] // sync doesn't yet have full compatibility with loom
 pub mod amn;
 pub mod core;
 pub mod ecs;
 pub mod game;
+#[cfg(not(any(feature = "loom", feature = "shuttle")))] // Hawk will have a hard time
 pub mod hawk;
 pub mod mem;
 pub mod mlab;

@@ -1,9 +1,13 @@
 use std::{collections::HashMap, io::BufRead};
 
-use crate::{amn::{SharedLoader, parser::LoadingParser}, sync::{
+use crate::{
+    amn::{SharedLoader, parser::LoadingParser},
+};
+
+use crate::sync::{
     ConcurrentVec, Mutex, OnceLock, SyncUnsafeCell,
     atomic::{AtomicU32, Ordering},
-}};
+};
 
 use crate::{
     amn::{

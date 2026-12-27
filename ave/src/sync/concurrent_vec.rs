@@ -383,7 +383,7 @@ mod tests {
     /// the same length is a no-op.
     #[test]
     fn multi_thread_resize_loop_succeeds_always() {
-        sync::model(16, || {
+        sync::model(1000, || {
             let vec = Arc::new(ConcurrentVec::<sync::SyncUnsafeCell<i32>>::new_extended(
                 3,
                 || sync::SyncUnsafeCell::new(0),
@@ -395,7 +395,7 @@ mod tests {
                     let vec = vec.clone();
                     sync::thread::spawn(move || {
                         let mut last = None;
-                        for _ in 0..8 {
+                        for _ in 0..32 {
                             match vec.resize_with(8, || sync::SyncUnsafeCell::new(i)) {
                                 Ok(8) => return,
                                 other => last = Some(other),
