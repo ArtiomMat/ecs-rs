@@ -79,19 +79,19 @@ impl CameraShared {
                                 },
                                 count: None,
                             },
-                            // // Color texture. (RGB)
-                            // wgpu::BindGroupLayoutEntry {
-                            //     binding: 1,
-                            //     visibility: wgpu::ShaderStages::FRAGMENT,
-                            //     ty: wgpu::BindingType::Texture {
-                            //         sample_type: wgpu::TextureSampleType::Float {
-                            //             filterable: true,
-                            //         },
-                            //         view_dimension: wgpu::TextureViewDimension::D2,
-                            //         multisampled: false,
-                            //     },
-                            //     count: None,
-                            // },
+                            // Color texture. (RGB)
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 1,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Texture {
+                                    sample_type: wgpu::TextureSampleType::Float {
+                                        filterable: true,
+                                    },
+                                    view_dimension: wgpu::TextureViewDimension::D2,
+                                    multisampled: false,
+                                },
+                                count: None,
+                            },
                             // // Normal. (RGB)
                             // wgpu::BindGroupLayoutEntry {
                             //     binding: 2,
@@ -222,6 +222,8 @@ impl CameraShared {
                 mesh_bind_group_layout,
             }
         })
-        .unwrap()
+        .inspect_err(|e| {
+            log::error!("{e}");
+        }).unwrap()
     }
 }

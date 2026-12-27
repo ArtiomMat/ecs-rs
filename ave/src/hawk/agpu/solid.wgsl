@@ -29,6 +29,8 @@ var<uniform> object_uniform: ObjectUniform;
 
 @group(1) @binding(0)
 var<uniform> mesh_uniform: MeshUniform;
+@group(1) @binding(1)
+var color_texture: texture_2d<f32>;
 
 @vertex
 fn vs_main(in: Vertex) -> Fragment {
@@ -42,5 +44,8 @@ fn vs_main(in: Vertex) -> Fragment {
 
 @fragment
 fn fs_main(in: Fragment) -> @location(0) vec4<f32> {
-    return vec4<f32>((in.normal + 1.0) / 2, 1.0);
+    // return vec4<f32>((in.normal + 1.0) / 2, 1.0);
+    let dims = textureDimensions(color_texture);
+    let uv = vec2<i32>(in.uv * vec2<f32>(dims));
+    return textureLoad(color_texture, uv, 0);
 }

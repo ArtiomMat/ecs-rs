@@ -1,7 +1,7 @@
 use std::{io::BufRead, sync::Arc, time::Instant};
 
 use ave::{
-    amn::{self, BasicParser, FsStreamer, Loader, ParseError}, ecs::{self, LastEvent, system_params::Events}, hawk::{self, Camera, GpuDevice, Mesh, Object, ProjectionOptions, mesh::MeshParser}, mlab::{EulerRot, Quat, Vec3}, video::{self, Window},
+    amn::{self, BasicParser, FsStreamer, Loader, ParseError}, ecs::{self, LastEvent, system_params::Events}, hawk::{self, Camera, GpuDevice, Mesh, Object, ProjectionOptions, mesh::MeshParser}, mlab::{Affine3, EulerRot, Quat, Rigid3, Vec3}, video::{self, Window},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -45,7 +45,6 @@ fn fucker(event: LastEvent<u32>, events: ecs::Events<u32>, camera: &mut Camera2)
 fn fucker2(event: LastEvent<u32>, camera: &mut Camera2) {
     log::info!("fucker2() Called with {}", *event);
 }
-
 struct StringParser {}
 
 impl BasicParser for StringParser {
@@ -126,11 +125,16 @@ impl ave::game::Game for FuckmanGame {
         world.push_event(1u32);
         world.push_event(2u32);
 
-        let camera = Camera::new(&gpu, ProjectionOptions{
-            fov: 75.0f32.to_radians(),
-            near: 0.001,
-            far: 1000.0,
-        });
+        let mut camera = Camera::new(
+            &gpu,
+            ProjectionOptions {
+                fov: 75.0f32.to_radians(),
+                near: 0.001,
+                far: 1000.0,
+            },
+        );
+
+        camera.transform(Rigid3::from_translation(Vec3{ x: 0.0, y: 0.0, z: -1.0 }));
 
         Ok(Self {
             loader,

@@ -14,7 +14,7 @@ pub struct RenderCommandWriter<'gpu, 'camera> {
 
 impl<'gpu, 'camera> RenderCommandWriter<'gpu, 'camera> {
     pub fn new(gpu: &'gpu GpuDevice, commands: &'camera mut RenderCommandsState) -> Self {
-        commands.vp_mat = commands.p_mat.mul_mat4(&Mat4::from(commands.transform));
+        commands.vp_mat = commands.p_mat.mul_mat4(&Mat4::from(commands.transform).transpose());
 
         Self {
             gpu,

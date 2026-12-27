@@ -1,6 +1,7 @@
 use std::sync;
 
 use bytemuck::Zeroable;
+use image::EncodableLayout;
 
 use crate::{
     amn,
@@ -54,6 +55,8 @@ pub struct Mesh {
     pub(super) uniform_genbit: GenBit,
     /// To release wgpu resources on drop.
     pub(super) camera_shared: sync::Weak<CameraShared>,
+    pub(super) color_texture: wgpu::Texture,
+    pub(super) color_texture_view: wgpu::TextureView,
 }
 
 impl Drop for Mesh {
@@ -152,6 +155,61 @@ impl amn::BasicParser for MeshParser {
             },
         );
 
+        let texture = primitive
+            .material()
+            .pbr_metallic_roughness()
+            .base_color_texture();
+        let (color_texture, color_texture_view) = if let Some(texture) = texture {
+            match texture.texture().source().source() {
+                gltf::image::Source::View { view, mime_type } => {
+                    let index = view.buffer().index();
+                    let texture_data = image::load_from_memory(
+                        &buffers[index][view.offset()..(view.offset() + view.length())],
+                    )
+                    .map_err(|e| amn::ParseError::InvalidFormat(format!("Bad image: {e}")))?;
+                    let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some("Color"),
+                        size: wgpu::Extent3d {
+                            width: texture_data.width(),
+                            height: texture_data.height(),
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                        view_formats: &[wgpu::TextureFormat::Rgba8UnormSrgb],
+                        texture_binding_view_dimension: None,
+                    });
+                    self.queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &texture,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        texture_data.as_rgba8().unwrap().as_bytes(),
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(4 * texture_data.width()),
+                            rows_per_image: None,
+                        },
+                        wgpu::Extent3d {
+                            width: texture_data.width(),
+                            height: texture_data.height(),
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                    let texture_view = texture.create_view(&Default::default());
+                    (texture, texture_view)
+                }
+                gltf::image::Source::Uri { uri, mime_type } => todo!(),
+            }
+        } else {
+            todo!()
+        };
+
         for (i, (((position, normal), tangent), uv)) in reader
             .read_positions()
             .ok_or(amn::ParseError::InvalidFormat("Missing positions".into()))?
@@ -228,14 +286,20 @@ impl amn::BasicParser for MeshParser {
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.camera_shared.mesh_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(
-                    self.camera_shared
-                        .mesh_uniforms
-                        .buffer_binding(uniform_genbit.index() as wgpu::BufferAddress),
-                ),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(
+                        self.camera_shared
+                            .mesh_uniforms
+                            .buffer_binding(uniform_genbit.index() as wgpu::BufferAddress),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&color_texture_view),
+                },
+            ],
         });
 
         Ok(Mesh {
@@ -244,6 +308,8 @@ impl amn::BasicParser for MeshParser {
             index_array: index_array,
             camera_shared: sync::Arc::downgrade(&self.camera_shared),
             uniform_genbit,
+            color_texture,
+            color_texture_view,
         })
     }
 }

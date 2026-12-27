@@ -34,7 +34,7 @@ pub struct Camera {
     depth_texture: wgpu::Texture,
     depth_texture_view: wgpu::TextureView,
     shared: Arc<CameraShared>,
-    projection_ops: ProjectionOptions,
+    projection_opts: ProjectionOptions,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -87,7 +87,7 @@ impl Camera {
             shared: gpu.camera_shared().clone(),
             depth_texture,
             depth_texture_view,
-            projection_ops: opts,
+            projection_opts: opts,
         }
     }
 
@@ -129,13 +129,17 @@ impl Camera {
         self.depth_texture = depth_texture;
         self.depth_texture_view = depth_texture_view;
 
-        let opts = opts.into().unwrap_or(self.projection_ops);
+        let opts = opts.into().unwrap_or(self.projection_opts);
         self.render_commands.p_mat = mlab::perspective_matrix(
             opts.fov,
             gpu.config.width as f32 / gpu.config.height as f32,
             opts.near,
             opts.far,
         );
+    }
+
+    pub fn transform(&mut self, transform: Rigid3) {
+        self.render_commands.transform = transform;
     }
 
     /// Can be called multiple times, e.g. once for the world and once for view-models.
