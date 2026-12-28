@@ -1,0 +1,6 @@
+{
+  "rust-analyzer.cargo.features": ["shuttle"],
+  "rust-analyzer.runnables.extraEnv": {
+    "SHUTTLE_RANDOM_SEED": "15417520941277978944"
+  }
+}

@@ -1,0 +1,13 @@
+[
+  {
+    "adapter": "CodeLLDB",
+    "label": "Shuttle",
+    "stopOnEntry": true,
+    "build": {
+      "command": "cargo",
+      "args": ["test", "--no-run"],
+      "cwd": "/home/doomguy/Projects/rust/ecs/ave"
+    },
+    "sourceLanguages": ["rust"]
+  }
+]

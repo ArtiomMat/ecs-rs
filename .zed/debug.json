@@ -1,0 +1,18 @@
+[
+  {
+    "label": "Debug cargo test",
+    "adapter": "CodeLLDB",
+    "build": {
+      "command": "cargo",
+      "args": ["test", "--features=shuttle", "--no-run", "--lib", "main_thread_loads_once"],
+      "cwd": "$ZED_WORKTREE_ROOT/ave",
+    },
+    "env": {
+      "RUST_BACKTRACE": "1",
+      // "SHUTTLE_RANDOM_SEED": "9902501863124749046",
+      // "SHUTTLE_RANDOM_SEED": "67",
+    },
+    // Needed by CodeLLDB for Rust
+    "sourceLanguages": ["rust"]
+  }
+]

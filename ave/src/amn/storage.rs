@@ -1,9 +1,8 @@
 use std::{collections::HashMap, io::BufRead};
 
-use crate::{
-    amn::{SharedLoader, parser::LoadingParser},
-};
+use crate::amn::{SharedLoader, parser::LoadingParser};
 
+use crate::sync;
 use crate::sync::{
     ConcurrentVec, Mutex, OnceLock, SyncUnsafeCell,
     atomic::{AtomicU32, Ordering},
@@ -18,14 +17,14 @@ use crate::{
     mem::{GenBit, GenBitSet},
 };
 
-pub struct Slot<T> {
+pub struct SlotState<T> {
     /// When uninitialized is in loading state.
     pub state: OnceLock<Result<T, Error>>,
     refs: AtomicU32,
     path: String,
 }
 
-pub type UnsafeSlot<T> = SyncUnsafeCell<Option<Slot<T>>>;
+pub type UnsafeSlot<T> = SyncUnsafeCell<Option<SlotState<T>>>;
 
 pub struct Storage<T> {
     /// Validity bitset of each slot.
@@ -74,7 +73,8 @@ where
     /// # Safety
     /// While this is safe it's crucial to understand implications.
     pub fn get_unsafe_slot(&self, bit: GenBit) -> Option<&UnsafeSlot<T>> {
-        debug_assert!(self.contains(bit));
+        let bitset = self.bitset.lock().unwrap();
+        debug_assert!(bitset.contains(bit));
         self.slots.get(bit.index())
     }
 
@@ -85,26 +85,18 @@ where
         std::mem::replace(&mut *self.parser.lock().unwrap(), Box::new(p))
     }
 
-    #[must_use]
-    pub fn contains(&self, bit: GenBit) -> bool {
-        self.bitset.lock().unwrap().contains(bit)
-    }
-
-    /// Returns a slot if the bit exists, otherwise `None`.
-    pub fn get_slot(&self, bit: GenBit) -> Option<&Slot<T>> {
-        if self.contains(bit) {
-            // TODO: This doesn't actually feel safe.
-            // TODO: STALE SAFETY: Cannot get the slot as long as there is a reference
-            unsafe { self.slots[bit.index()].with(|p| p.as_ref_unchecked().as_ref()) }
-        } else {
-            None
-        }
+    unsafe fn get_slot_unchecked(&self, bit: GenBit) -> Option<&SlotState<T>> {
+        unsafe { self.slots[bit.index()].with(|p| p.as_ref_unchecked().as_ref()) }
     }
 
     /// Returns `true` if succeeded, `false` if the bit doesn't exist.
     #[must_use]
     pub fn increment_refcount(&self, bit: GenBit) -> bool {
-        let Some(slot) = self.get_slot(bit) else {
+        let bitset = self.bitset.lock().unwrap();
+        if !bitset.contains(bit) {
+            return false;
+        }
+        let Some(slot) = (unsafe { self.get_slot_unchecked(bit) }) else {
             return false;
         };
         _ = slot.refs.fetch_add(1, Ordering::AcqRel);
@@ -114,12 +106,16 @@ where
     /// Returns `true` if succeeded, `false` if the bit doesn't exist.
     #[must_use]
     pub fn decrement_refcount(&self, bit: GenBit) -> bool {
-        let Some(slot) = self.get_slot(bit) else {
+        let mut bitset = self.bitset.lock().unwrap();
+        if !bitset.contains(bit) {
+            return false;
+        }
+        let Some(slot) = (unsafe { self.get_slot_unchecked(bit) }) else {
             return false;
         };
         if slot.refs.fetch_sub(1, Ordering::AcqRel) == 1 {
             // TODO: STALE SAFETY: We know it is valid
-            unsafe { self.evict_unchecked(bit) };
+            unsafe { self.evict_unchecked(&mut bitset, bit) };
         }
         true
     }
@@ -148,8 +144,8 @@ where
 
     #[must_use]
     pub fn acquire(&self, path: String) -> GenBit {
-        // Acquire from evict
-        crate::sync::atomic::fence(Ordering::Acquire);
+        // // Acquire from evict
+        // crate::sync::atomic::fence(Ordering::Acquire);
 
         let mut bitset = self.bitset.lock().unwrap();
 
@@ -171,8 +167,8 @@ where
 
         self.path_to_bit.lock().unwrap().insert(path.clone(), bit);
 
-        // TODO: STALE SAFETY:
-        *unsafe { self.slots[bit.index()].with_mut(|p| p.as_mut_unchecked()) } = Some(Slot {
+        // TODO: STALE SAFETY: 18446744073709551615
+        *unsafe { self.slots[bit.index()].with_mut(|p| p.as_mut_unchecked()) } = Some(SlotState {
             state: OnceLock::new(),
             refs: AtomicU32::new(1),
             path: path,
@@ -184,12 +180,14 @@ where
     /// Returns `true` if succeded, otherwise `false` if the bit doesn't exist.
     #[must_use]
     fn store(&self, bit: GenBit, result: Result<T, Error>) -> bool {
-        if !self.contains(bit) {
-            return false;
+        let bitset = self.bitset.lock().unwrap();
+        if bitset.contains(bit) {
+            // TODO: STALE SAFETY: We know it is valid
+            unsafe { self.store_unchecked(bit.index(), result) };
+            true
+        } else {
+            false
         }
-        // TODO: STALE SAFETY: We know it is valid
-        unsafe { self.store_unchecked(bit.index(), result) };
-        true
     }
 
     /// Returns `true` if succeded, otherwise `false` if the bit doesn't exist.
@@ -233,7 +231,7 @@ where
     /// # Safety
     /// - Ensure that `contains()` or `get()` or `get_mut()` succeeded.
     /// - Ensure that the reference counter is 0.
-    unsafe fn evict_unchecked(&self, bit: GenBit) {
+    unsafe fn evict_unchecked(&self, bitset: &mut GenBitSet, bit: GenBit) {
         // TODO: STALE SAFETY: Guaranteed by caller that the index is valid
         let slot = unsafe {
             self.slots
@@ -246,10 +244,7 @@ where
 
         *slot = None;
 
-        // Release for acquire
-        crate::sync::atomic::fence(Ordering::Release);
-
-        let mut bitset = self.bitset.lock().unwrap();
-        debug_assert!(bitset.release(bit).is_ok());
+        let release_result = bitset.release(bit);
+        debug_assert!(release_result.is_ok());
     }
 }

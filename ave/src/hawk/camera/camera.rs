@@ -45,6 +45,7 @@ pub struct ProjectionOptions {
     pub far: f32,
 }
 
+#[profiling::all_functions]
 impl Camera {
     fn create_depth_texture(gpu: &GpuDevice, size: [u32; 2]) -> (wgpu::Texture, wgpu::TextureView) {
         let depth_texture = gpu.device.create_texture(&wgpu::TextureDescriptor {

@@ -32,11 +32,11 @@ pub use std::{
     thread,
 };
 
+pub use arc_weak::{Arc, Weak};
 pub use concurrent_vec::ConcurrentVec;
 pub use once_lock::OnceLock;
 pub use sync_unsafe_cell::SyncUnsafeCell;
 pub use unsafe_cell::UnsafeCell;
-pub use arc_weak::{Arc, Weak};
 
 pub mod concurrent_vec;
 pub mod sync_unsafe_cell;
@@ -44,8 +44,8 @@ pub mod unsafe_cell;
 
 pub mod atomic;
 
-mod once_lock;
 mod arc_weak;
+mod once_lock;
 
 /// Use this when you test any code that uses primitives from this module.
 ///
@@ -57,6 +57,24 @@ pub fn model(_iterations: usize, f: impl Fn() + Sync + Send + 'static) {
     loom::model(f);
     #[cfg(feature = "shuttle")]
     shuttle::check_random(f, _iterations);
+    #[cfg(not(any(feature = "loom", feature = "shuttle")))]
+    f();
+}
+
+pub fn model_seed(seed: u64, _iterations: usize, f: impl Fn() + Sync + Send + 'static) {
+    #[cfg(feature = "loom")]
+    loom::model(f);
+    #[cfg(feature = "shuttle")]
+    shuttle::check_random_with_seed(f, seed, _iterations);
+    #[cfg(not(any(feature = "loom", feature = "shuttle")))]
+    f();
+}
+
+pub fn replay(str: &str, f: impl Fn() + Sync + Send + 'static) {
+    #[cfg(feature = "loom")]
+    loom::model(f);
+    #[cfg(feature = "shuttle")]
+    shuttle::replay(f, str);
     #[cfg(not(any(feature = "loom", feature = "shuttle")))]
     f();
 }

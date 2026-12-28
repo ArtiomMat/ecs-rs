@@ -80,17 +80,17 @@ impl ave::game::Game for FuckmanGame {
         loader.replace_parser(StringParser {});
         loader.replace_parser(MeshParser::new(&gpu));
 
-        loader.load::<String>("mesh/null3");
-        loader.load::<String>("mesh/null2");
-        let asset = loader.load_sync::<String>("Cargo.lock");
-        let asset = loader.load::<String>("Cargo.lock");
-        let asset = loader.load::<String>("Cargo.lock");
-        let asset = loader.load_sync::<String>(".gitignore");
-        let asset = loader.load::<String>(".gitignore");
+        loader.load::<Mesh>("mesh/null3");
+        // loader.load::<String>("mesh/null2");
+        // let asset = loader.load_sync::<String>("Cargo.lock");
+        // let asset = loader.load::<String>("Cargo.lock");
+        // let asset = loader.load::<String>("Cargo.lock");
+        // let asset = loader.load_sync::<String>(".gitignore");
+        // let asset = loader.load::<String>(".gitignore");
 
         let cube_asset = loader.load::<Mesh>("data/her.glb");
 
-        let v = asset.get();
+        // let v = asset.get();
         // log::info!("Asset before waiting: {:?}", v);
         // let v = cube_asset.wait();
         // log::info!("Asset after waiting: {:?}", v);
